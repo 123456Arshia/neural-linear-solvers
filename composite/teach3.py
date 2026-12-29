@@ -30,15 +30,19 @@ RUN = 25
 
 
 def prepare(job) -> None:
-    split, number, family, n, window, folder = job
+    split, number, family, n, window, folder, length = job
     path = Path(folder) / f"{split}-{family}-{number}.npz"
     if path.exists():
         return
     p, rng = make(split, number, n, window, family), np.random.default_rng(number)
     if len(np.unique(p.k)) == 1:  # A window that lies inside one material teaches nothing.
         return
-    keep = [0, int(rng.integers(1, 5)), int(rng.integers(5, 13)), int(rng.integers(13, RUN))]
-    spots = moving_spot(split, number, RUN, window or n, n / (window or n))
+    if length == RUN:  # As for designs 1 and 2, which only saw the first steps of a simulation.
+        keep = [0, int(rng.integers(1, 5)), int(rng.integers(5, 13)), int(rng.integers(13, RUN))]
+    else:  # Every quarter of these holds a similar share of the CG steps of a whole simulation.
+        ends = [0, length // 10, 3 * length // 10, 13 * length // 20, length]
+        keep = [int(rng.integers(a, b)) for a, b in zip(ends, ends[1:])]
+    spots = moving_spot(split, number, length, window or n, n / (window or n))
     found = starts(p, Setup(p, Options(swing=SWING)), spots, keep[-1] + 1, keep)
     more = dict(matrix=np.stack([v[INNER] for v in (p.d, p.x, p.y, p.z)])) if window else {}
     np.savez_compressed(path, r=np.stack([r[INNER] for r, _, _ in found]).astype(np.float32), whole=[w for _, w, _ in found],
@@ -199,6 +203,7 @@ def main() -> None:
     parser.add_argument("--count", type=int, default=600)
     parser.add_argument("--n", type=int, default=64, help="cells per side of the materials that data makes")
     parser.add_argument("--window", type=int, help="cells per side of a cube that is cut out of each of them")
+    parser.add_argument("--length", type=int, default=RUN, help="time steps of the simulations that the solves are taken from")
     parser.add_argument("--data", type=Path)
     parser.add_argument("--judge-data", type=Path, help="where the watching layouts are, if not in --data")
     parser.add_argument("--output", type=Path, required=True)
@@ -229,7 +234,7 @@ def main() -> None:
         return train(args)
     args.output.mkdir(parents=True, exist_ok=True)
     with ProcessPoolExecutor(args.workers) as pool:
-        list(pool.map(prepare, [(args.split, k, args.family, args.n, args.window, args.output) for k in range(args.first, args.first + args.count)]))
+        list(pool.map(prepare, [(args.split, k, args.family, args.n, args.window, args.output, args.length) for k in range(args.first, args.first + args.count)]))
 
 
 if __name__ == "__main__":
