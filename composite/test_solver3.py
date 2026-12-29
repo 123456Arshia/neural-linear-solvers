@@ -9,7 +9,7 @@ from composite.solver3 import Options, Setup, coarse_product, condition, simulat
 
 N, STEPS = 16, 12
 EVERY = [Options(), Options(fine=1, single=False), Options(fine=3, relax=1.1), Options(history=4), Options(coarse_patterns=6, dig=12),
-         Options(patterns=6), Options(history=3, coarse_patterns=6, dig=12, patterns=6, learn=3), Options(cycles=1), Options(twice_from=1), Options(inner=3)]
+         Options(patterns=6), Options(history=3, coarse_patterns=6, dig=12, patterns=6, learn=3), Options(cycles=1), Options(twice_from=1), Options(inner=3), Options(swing=(0.8, 1.15, 1.3, 0.9))]
 LOCAL = Options(coarse_patterns=12, dig=20, local=3)
 FOLLOW = Options(follow=0.02)
 
@@ -53,12 +53,25 @@ def test_one_pass_is_the_old_box_multigrid(problem):
 def test_coarse_patterns_are_solved_exactly(problem):
     from composite.solver3 import coarse_product, coarse_solve
     data = Setup(problem, Options(coarse_patterns=5, dig=12, single=False)).data
-    levels, inverse, cycles, twice_from, _, V, AV, inner, local, other = data
+    levels, inverse, cycles, twice_from, _, V, AV, inner, local, other, passes = data
     assert np.allclose(V @ AV.T, np.eye(5), atol=1e-8)
     f = coarse_product(levels[1][4], V[2]).reshape(levels[1][7].shape)
     levels[1][7][:] = f
     coarse_solve(levels, inverse, cycles, twice_from, V, AV, inner, local, other)
     assert np.allclose(levels[1][8].ravel(), V[2], atol=1e-8 * np.abs(V[2]).max())
+
+
+def test_relaxations_of_every_pass(problem):
+    first = (np.indices((N,) * 3).sum(0) % 2 == 0)  # The colour that is smoothed first holds the corner cell.
+    swing, fields = (0.8, 1.15, 1.3, 0.9), [np.where(first, 0.8, 1.15), np.where(first, 1.3, 0.9)]
+    r, one, two, a, b, Ma, Mb = (np.zeros_like(problem.d) for _ in range(7))
+    r[INNER], a[INNER], b[INNER] = np.random.default_rng(0).standard_normal((3, N, N, N))
+    data = Setup(problem, Options(swing=swing, single=False)).data
+    condition(data, r, one)
+    condition(Setup(problem, Options(single=False), passes=lambda: fields).data, r, two)
+    assert np.allclose(one, two, rtol=1e-12, atol=1e-14)
+    condition(data, a, Ma), condition(data, b, Mb)
+    assert np.isclose((a * Mb).sum(), (b * Ma).sum(), rtol=1e-10) and (a * Ma).sum() > 0
 
 
 def test_the_fast_setup_gives_the_same_grids(problem):

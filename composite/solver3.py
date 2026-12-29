@@ -31,6 +31,7 @@ from heat.fast import jit
 class Options:
     fine: int = 2  # smoothing passes on the finest grid, before and after the coarse grids
     relax: float = 1.0
+    swing: tuple = ()  # factors on the relaxations of the finest grid: two for each pass, one per colour
     cycles: int = 2
     twice_from: int = 2
     inner: int = 1  # CG steps on the second grid per use of the conditioner, each with one cycle (a K-cycle)
@@ -219,21 +220,23 @@ def coarse_solve(levels, inverse, cycles, twice_from, V, AV, inner, local, other
 
 @njit(fastmath=True)
 def condition(data, r, out):
-    """out = M r. Symmetric positive definite for relaxations in (0, 2) and inner = 1."""
-    levels, inverse, cycles, twice_from, fine, V, AV, inner, local, other = data
+    """out = M r. Symmetric positive definite for relaxations in (0, 2) and inner = 1.
+
+    passes[k] are the relaxations of smoothing pass k over the diagonal. The passes run backwards after the coarse grids."""
+    levels, inverse, cycles, twice_from, fine, V, AV, inner, local, other, passes = data
     d, x, y, z, _, w, W, f, u, rest = levels[0]
     f[:] = r
-    first_sweeps(d, x, y, z, w, f, u)
-    for _ in range(fine - 1):
-        half_sweep(d, x, y, z, w, f, u, 0)
-        half_sweep(d, x, y, z, w, f, u, 1)
+    first_sweeps(d, x, y, z, passes[0], f, u)
+    for k in range(1, fine):
+        half_sweep(d, x, y, z, passes[k], f, u, 0)
+        half_sweep(d, x, y, z, passes[k], f, u, 1)
     residual(d, x, y, z, f, u, rest)
     restrict(W, rest, levels[1][7])
     coarse_solve(levels, inverse, cycles, twice_from, V, AV, inner, local, other)
     prolong(W, levels[1][8], u)
-    for _ in range(fine):
-        half_sweep(d, x, y, z, w, f, u, 1)
-        half_sweep(d, x, y, z, w, f, u, 0)
+    for k in range(fine - 1, -1, -1):
+        half_sweep(d, x, y, z, passes[k], f, u, 1)
+        half_sweep(d, x, y, z, passes[k], f, u, 0)
     out[:] = u
 
 
@@ -361,9 +364,10 @@ def slowest(Z, R, T, count: int, product, old=None):
 class Setup:
     """The conditioner of one matrix, and what is learned about it during the time steps."""
 
-    def __init__(self, p, options: Options, choose=None, patterns=None, blocks=None):
+    def __init__(self, p, options: Options, choose=None, patterns=None, blocks=None, passes=None):
         """choose is as in setup3.grids. patterns(levels, C) may return ready patterns of the second grid, as V and A V.
-        blocks(C) may return ready local patterns, as in composite.local3."""
+        blocks(C) may return ready local patterns, as in composite.local3.
+        passes() may return the relaxations of the finest grid, one field over the inner cells for each pass."""
         begin = time.perf_counter()
         o = self.options = options
         kind = np.float32 if o.single else np.float64
@@ -387,8 +391,32 @@ class Setup:
             exact = exact_inverse(assemble(C, B, corner, (corner.max() + 1) * B.shape[2] // 8))
         other = hierarchy(C, o.follow, drop=o.drop, kind=kind) if o.follow else (fill([], kind), 0, np.zeros((0, 0), kind))
         local = B.astype(kind), corner, exact.astype(kind)
-        self.data = (levels, inverse, o.cycles, o.twice_from, o.fine, V.astype(kind), AV.astype(kind), o.inner, local, other)
+        self.data = (levels, inverse, o.cycles, o.twice_from, o.fine, V.astype(kind), AV.astype(kind), o.inner, local, other,
+                     self.relaxations(levels[0][5], passes() if passes else None))
         self.time = time.perf_counter() - begin
+
+    def relaxations(self, w, fields):
+        """One array of relaxation / diagonal for each smoothing pass."""
+        o = self.options
+        if fields is None and not o.swing:
+            return np.stack([w] * o.fine)
+        out = np.zeros((o.fine, *w.shape), w.dtype)
+        if fields is not None:
+            for k, field in enumerate(fields):
+                np.multiply(w[1:-1, 1:-1, 1:-1], field, out[k, 1:-1, 1:-1, 1:-1])
+        else:
+            color(w, np.array(o.swing, w.dtype).reshape(o.fine, 2), out)
+        return out
+
+
+@jit
+def color(w, swing, out):
+    """out[k] = w times the factor of pass k and of the colour of the cell. The colour that is smoothed first comes first."""
+    for k in range(len(swing)):
+        for a in range(1, w.shape[0] - 1):
+            for b in range(1, w.shape[0] - 1):
+                for c in range(1, w.shape[0] - 1):
+                    out[k, a, b, c] = w[a, b, c] * swing[k, (a + b + c + 1) % 2]
 
 
 def coarse_product(C, v):

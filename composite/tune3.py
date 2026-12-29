@@ -101,7 +101,19 @@ FIFTH = {
     "follow 0.02, 1 pass": dict(follow=0.02, fine=1),
     "follow 0.02, relax 1.1": dict(follow=0.02, relax=1.1),
 }  # Coarse grids that follow the material.
-ROUNDS = {"first": VARIANTS, "second": SECOND, "third": THIRD, "fourth": FOURTH, "fifth": FIFTH}
+SWING = (0.8, 1.15, 1.3, 0.9)
+SIXTH = {
+    "2 passes": dict(),
+    "swing": dict(swing=SWING),
+    "less swing": dict(swing=(0.87, 1.1, 1.2, 0.95)),
+    "more swing": dict(swing=(0.75, 1.15, 1.4, 0.85)),
+    "swing, W2": dict(swing=SWING, twice_from=1),
+    "follow 0.02": dict(follow=0.02),
+    "swing, follow 0.02": dict(swing=SWING, follow=0.02),
+    "swing, follow 0.02, relax 1.1": dict(swing=SWING, follow=0.02, relax=1.1),
+    "swing, relax 1.1": dict(swing=SWING, relax=1.1),
+}  # Different relaxations for the two passes and colours. The factors come from fits to eight single materials.
+ROUNDS = {"first": VARIANTS, "second": SECOND, "third": THIRD, "fourth": FOURTH, "fifth": FIFTH, "sixth": SIXTH}
 
 
 def count(job):
