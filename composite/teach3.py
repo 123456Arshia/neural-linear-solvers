@@ -94,10 +94,11 @@ def measure(job):
 
 class Muon(torch.optim.Optimizer):
     """The optimiser known as Muon, with steps of equal size in all directions of a layer: the averaged gradient, seen as a matrix, is replaced
-    by the nearest matrix with orthonormal rows or columns."""
+    by the nearest matrix with orthonormal rows or columns. With hold, every layer keeps the size it started with. Without it,
+    the noise of small batches makes the layers grow during a long training."""
 
-    def __init__(self, params, lr, momentum=0.95):
-        super().__init__(params, dict(lr=lr, momentum=momentum))
+    def __init__(self, params, lr, momentum=0.95, hold=False):
+        super().__init__(params, dict(lr=lr, momentum=momentum, hold=hold))
 
     @torch.no_grad()
     def step(self):
@@ -107,7 +108,10 @@ class Muon(torch.optim.Optimizer):
                 v.mul_(group["momentum"]).add_(q.grad)
                 g = (q.grad + group["momentum"] * v).flatten(1)
                 U, S, V = torch.linalg.svd(g, full_matrices=False)
+                size = q.norm()
                 q.sub_(group["lr"] * (U @ V).view_as(q))
+                if group["hold"]:
+                    q.mul_(size / q.norm())
 
 
 def optimisers(net, args):
@@ -115,7 +119,7 @@ def optimisers(net, args):
     middle = [q for name, q in net.named_parameters() if args.muon and ".body." in name and name.endswith("weight")]
     ids = {id(q) for q in middle}
     found = [torch.optim.Adam([q for q in net.parameters() if id(q) not in ids], lr=args.rate)]
-    return found + ([Muon(middle, args.muon)] if middle else [])
+    return found + ([Muon(middle, args.muon, hold=args.hold)] if middle else [])
 
 
 def train(args) -> None:
@@ -129,7 +133,7 @@ def train(args) -> None:
     shape = lambda u: min(1, (u + 1) / 50) * 0.5 * (1 + math.cos(math.pi * u / args.updates))
     schedules = [torch.optim.lr_scheduler.LambdaLR(tool, shape) for tool in tools]
     files, judges = sorted(args.data.glob("train-*.npz")), sorted(args.data.glob("val-*.npz"))[:args.judges]
-    first, log, best, begin = 0, [], np.inf, time.time()
+    first, log, best, begin, average = 0, [], np.inf, time.time(), None
     last = args.output / "last.pt"
     if last.exists():
         saved = torch.load(last, weights_only=False)
@@ -137,22 +141,27 @@ def train(args) -> None:
         for tool, state in zip(tools + schedules, saved["tools"]):
             tool.load_state_dict(state)
         first, log, best, rng = saved["update"], saved["log"], saved["best"], saved["rng"]
+        average = saved["average"]
     with ProcessPoolExecutor(args.workers) as pool:
         plain = np.array([np.mean(v) for v in pool.map(measure, [(None, None, f) for f in judges])])
         losses = []
         for update in range(first, args.updates + 1):
             state = {k: v.detach().clone() for k, v in net.state_dict().items()}
+            keep = min(0.99, (1 + update) / (10 + update))  # A running average of the network, which removes much of the noise.
+            average = {k: keep * average[k] + (1 - keep) * v for k, v in state.items()} if average else state
             if update % args.every == 0:
-                now = np.array([np.mean(v) for v in pool.map(measure, [(settings, state, f) for f in judges])])
-                ratio = float(np.exp(np.log(now / plain).mean()))
-                log.append(dict(update=update, loss=float(np.mean(losses or [np.nan])), ratio=ratio, minutes=(time.time() - begin) / 60))
+                ratios = []
+                for which in (state, average):
+                    now = np.array([np.mean(v) for v in pool.map(measure, [(settings, which, f) for f in judges])])
+                    ratios.append(float(np.exp(np.log(now / plain).mean())))
+                    if ratios[-1] < best:
+                        best = ratios[-1]
+                        torch.save(dict(settings=settings, state=which, update=update, ratio=best), args.output / "best.pt")
+                log.append(dict(update=update, loss=float(np.mean(losses or [np.nan])), ratio=ratios[0], averaged=ratios[1], minutes=(time.time() - begin) / 60))
                 print(json.dumps(log[-1]), flush=True)
                 losses = []
-                if ratio < best:
-                    best = ratio
-                    torch.save(dict(settings=settings, state=state, update=update, ratio=ratio), args.output / "best.pt")
-                torch.save(dict(settings=settings, state=state, tools=[tool.state_dict() for tool in tools + schedules], update=update,
-                                log=log, best=best, rng=rng), last)
+                torch.save(dict(settings=settings, state=state, average=average, tools=[tool.state_dict() for tool in tools + schedules],
+                                update=update, log=log, best=best, rng=rng), last)
                 (args.output / "log.json").write_text(json.dumps(log))
             if update == args.updates:
                 break
@@ -191,6 +200,7 @@ def main() -> None:
     parser.add_argument("--logs", action="store_true")
     parser.add_argument("--groups", type=int, default=1)
     parser.add_argument("--muon", type=float, default=0.0, help="step size of Muon for the middle layers, 0 for Adam everywhere")
+    parser.add_argument("--hold", action="store_true", help="keep the size of the middle layers")
     args = parser.parse_args()
     if args.what == "train":
         return train(args)
