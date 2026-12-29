@@ -40,7 +40,7 @@ At most three designs are trained. The test layouts are opened once. Every train
 
 | Problem | Iterations saved by the fit | Room in total time |
 |:--|--:|:--|
-| A, 100 steps | 24 to 29% (4 layouts, 6 more running) | about 22%, a simulation takes about 4 s |
+| A, 100 steps | 17 to 36%, on average 26% (10 layouts) | about 22%, a simulation takes about 4 s |
 | B, 100 steps | 19 to 22% (4 layouts) | about 17% |
 | C, 3 and 10 steps | the same, or less | none to 5%: the network's running time eats the saving |
 
@@ -49,6 +49,16 @@ At most three designs are trained. The test layouts are opened once. Every train
 **Design 1** (`designer3.py`): one look at each material. A small convolutional network over blocks of 2 × 2 × 2 cells gives every cell of the finest grid two relaxations and factors on its interpolation weights. A second one does the same for all coarser grids. It is trained on what counts, the fall of the residual in real CG runs, with exact gradients (`gradient3.py`, `teach3.py`).
 
 **Layouts.** Training: `train` from 20000 on. Watching the training: `val` 100 to 111. Deciding whether a design reached 10%: `val` 140 to 159, whole simulations of 100 steps, timed alone. Test: `test` layouts, never used so far with this problem, opened once for at least three networks that differ only in their random start.
+
+### Design 1 missed, and how design 2 is chosen
+
+*Written on 2026-12-29, before design 2 was trained.*
+
+**Design 1, one network, on `val` 140 to 159** (20 layouts, 100 steps, timed alone, fastest of 3): median iterations 446 → 412 (7.4% fewer), median time 4.11 → 3.95 s (4.0% less). The geometric mean of the ratio per layout is 0.904 for iterations (95% interval 0.889 to 0.920) and 0.942 for time (0.918 to 0.965). Faster on 17 of 20, and every solve converged. This misses the 10% mark, so design 1 counts as failed.
+
+**Why.** The network does as badly on its training layouts as on new ones (0.866 and 0.867 on 40 each), so it does not overfit, it underfits. On materials where heat spreads far in one time step it makes things worse, although fitted numbers save about a third there. Switching its parts on one at a time shows that its factors on the interpolation weights of the finest grid do the harm. The same network trained on one such material alone saves 23%. So it can express good answers, but one shared network does not tell the materials apart. Its inputs are fourth roots, which hardly differ between small and very small couplings.
+
+**Design 2** keeps the form of the answers and changes how the network sees and learns. Its exact form is picked in short trial trainings (at most 400 updates each) that all see the same materials in the same order. They are compared on the watching layouts `val` 100 to 111 only. The deciding layouts are not used for this. The trials vary: inputs on a log scale, a wider network of the same cost, and the optimiser. Every trial is listed in `results/three/tuning.md`, whether it helped or not. One full training of the picked form then counts as design 2.
 
 ---
 

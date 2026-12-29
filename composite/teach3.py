@@ -92,21 +92,50 @@ def measure(job):
     return out
 
 
+class Muon(torch.optim.Optimizer):
+    """The optimiser known as Muon, with steps of equal size in all directions of a layer: the averaged gradient, seen as a matrix, is replaced
+    by the nearest matrix with orthonormal rows or columns."""
+
+    def __init__(self, params, lr, momentum=0.95):
+        super().__init__(params, dict(lr=lr, momentum=momentum))
+
+    @torch.no_grad()
+    def step(self):
+        for group in self.param_groups:
+            for q in group["params"]:
+                v = self.state[q].setdefault("average", torch.zeros_like(q))
+                v.mul_(group["momentum"]).add_(q.grad)
+                g = (q.grad + group["momentum"] * v).flatten(1)
+                U, S, V = torch.linalg.svd(g, full_matrices=False)
+                q.sub_(group["lr"] * (U @ V).view_as(q))
+
+
+def optimisers(net, args):
+    """Adam for everything, or Muon for the layers in the middle and Adam for the rest."""
+    middle = [q for name, q in net.named_parameters() if args.muon and ".body." in name and name.endswith("weight")]
+    ids = {id(q) for q in middle}
+    found = [torch.optim.Adam([q for q in net.parameters() if id(q) not in ids], lr=args.rate)]
+    return found + ([Muon(middle, args.muon)] if middle else [])
+
+
 def train(args) -> None:
     args.output.mkdir(parents=True, exist_ok=True)
     torch.manual_seed(args.seed)
     rng = np.random.default_rng(args.seed)
-    settings = dict(width=args.width, blocks=args.blocks, coarse_width=args.coarse_width, coarse_blocks=args.coarse_blocks, spread=args.spread)
+    settings = dict(width=args.width, blocks=args.blocks, coarse_width=args.coarse_width, coarse_blocks=args.coarse_blocks, spread=args.spread,
+                    logs=args.logs, groups=args.groups)
     net = Designer(**settings)
-    optimiser = torch.optim.Adam(net.parameters(), lr=args.rate)
+    tools = optimisers(net, args)
     shape = lambda u: min(1, (u + 1) / 50) * 0.5 * (1 + math.cos(math.pi * u / args.updates))
-    schedule = torch.optim.lr_scheduler.LambdaLR(optimiser, shape)
+    schedules = [torch.optim.lr_scheduler.LambdaLR(tool, shape) for tool in tools]
     files, judges = sorted(args.data.glob("train-*.npz")), sorted(args.data.glob("val-*.npz"))[:args.judges]
     first, log, best, begin = 0, [], np.inf, time.time()
     last = args.output / "last.pt"
     if last.exists():
         saved = torch.load(last, weights_only=False)
-        net.load_state_dict(saved["state"]), optimiser.load_state_dict(saved["optimiser"]), schedule.load_state_dict(saved["schedule"])
+        net.load_state_dict(saved["state"])
+        for tool, state in zip(tools + schedules, saved["tools"]):
+            tool.load_state_dict(state)
         first, log, best, rng = saved["update"], saved["log"], saved["best"], saved["rng"]
     with ProcessPoolExecutor(args.workers) as pool:
         plain = np.array([np.mean(v) for v in pool.map(measure, [(None, None, f) for f in judges])])
@@ -122,8 +151,8 @@ def train(args) -> None:
                 if ratio < best:
                     best = ratio
                     torch.save(dict(settings=settings, state=state, update=update, ratio=ratio), args.output / "best.pt")
-                torch.save(dict(settings=settings, state=state, optimiser=optimiser.state_dict(), schedule=schedule.state_dict(),
-                                update=update, log=log, best=best, rng=rng), last)
+                torch.save(dict(settings=settings, state=state, tools=[tool.state_dict() for tool in tools + schedules], update=update,
+                                log=log, best=best, rng=rng), last)
                 (args.output / "log.json").write_text(json.dumps(log))
             if update == args.updates:
                 break
@@ -133,8 +162,8 @@ def train(args) -> None:
             for q, *slopes in zip(net.parameters(), *[g for _, g in found]):
                 q.grad = torch.stack(slopes).mean(0)
             torch.nn.utils.clip_grad_norm_(net.parameters(), args.clip)
-            optimiser.step()
-            schedule.step()
+            for tool in tools + schedules:
+                tool.step()
 
 
 def main() -> None:
@@ -159,6 +188,9 @@ def main() -> None:
     parser.add_argument("--coarse-width", type=int, default=32)
     parser.add_argument("--coarse-blocks", type=int, default=2)
     parser.add_argument("--spread", action="store_true")
+    parser.add_argument("--logs", action="store_true")
+    parser.add_argument("--groups", type=int, default=1)
+    parser.add_argument("--muon", type=float, default=0.0, help="step size of Muon for the middle layers, 0 for Adam everywhere")
     args = parser.parse_args()
     if args.what == "train":
         return train(args)

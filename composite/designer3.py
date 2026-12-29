@@ -112,9 +112,9 @@ def join(v):
 
 
 class Residual(nn.Module):
-    def __init__(self, width: int):
+    def __init__(self, width: int, groups: int = 1):
         super().__init__()
-        self.body = nn.Sequential(nn.ReLU(), nn.Conv3d(width, width, 3, padding=1), nn.ReLU(), nn.Conv3d(width, width, 1))
+        self.body = nn.Sequential(nn.ReLU(), nn.Conv3d(width, width, 3, padding=1, groups=groups), nn.ReLU(), nn.Conv3d(width, width, 1))
 
     def forward(self, x):
         return x + self.body(x)
@@ -131,10 +131,10 @@ class Constants(nn.Module):
         return self.values[None, :, None, None, None].expand(-1, -1, *x.shape[2:])
 
 
-def stack(inputs: int, width: int, blocks: int, outputs: int) -> nn.Module:
+def stack(inputs: int, width: int, blocks: int, outputs: int, groups: int = 1) -> nn.Module:
     if width == 0:
         return Constants(outputs)
-    net = nn.Sequential(nn.Conv3d(inputs, width, 1), *[Residual(width) for _ in range(blocks)], nn.ReLU(), nn.Conv3d(width, outputs, 1))
+    net = nn.Sequential(nn.Conv3d(inputs, width, 1), *[Residual(width, groups) for _ in range(blocks)], nn.ReLU(), nn.Conv3d(width, outputs, 1))
     nn.init.zeros_(net[-1].weight)
     nn.init.zeros_(net[-1].bias)
     return net
@@ -142,22 +142,29 @@ def stack(inputs: int, width: int, blocks: int, outputs: int) -> nn.Module:
 
 class Designer(nn.Module):
     """A width of 0 gives constants instead of a network. coarse_width None leaves the coarse grids standard.
-        spread adds inputs on a log scale: how far heat spreads from each cell in one time step."""
+        spread adds inputs on a log scale: how far heat spreads from each cell in one time step.
+        logs adds all couplings on a log scale instead, so that small ones can be told apart. groups splits the wide layers."""
 
     def __init__(self, width: int = 32, blocks: int = 3, coarse_width: int | None = 32, coarse_blocks: int = 2,
-                 spread: bool = False):
+                 spread: bool = False, logs: bool = False, groups: int = 1):
         super().__init__()
-        self.settings = dict(width=width, blocks=blocks, coarse_width=coarse_width, coarse_blocks=coarse_blocks, spread=spread)
-        extra = 8 * spread
-        self.fine = stack(FINE_INPUTS + extra, width, blocks, 16 + len(PAIRS))
-        self.coarse = stack(COARSE_INPUTS + extra, coarse_width, coarse_blocks, 8 + len(PAIRS)) if coarse_width is not None else None
+        self.settings = dict(width=width, blocks=blocks, coarse_width=coarse_width, coarse_blocks=coarse_blocks, spread=spread,
+                             logs=logs, groups=groups)
+        more = [8 * 7, 8 * 27] if logs else [8 * spread] * 2
+        self.fine = stack(FINE_INPUTS + more[0], width, blocks, 16 + len(PAIRS), groups)
+        self.coarse = None
+        if coarse_width is not None:
+            self.coarse = stack(COARSE_INPUTS + more[1], coarse_width, coarse_blocks, 8 + len(PAIRS), groups)
         first = torch.tensor([bin(cell).count("1") % 2 == 0 for cell in range(8)])  # The colour that is smoothed first.
         base = [torch.where(first, SWING[2 * k], SWING[2 * k + 1]) for k in range(2)]
         self.register_buffer("base", torch.cat([torch.log(s / (2 - s)) for s in base])[:, None, None, None])
 
     def forward(self, k: int, inputs, W):
         """inputs and standard weights of one grid, as (channels, m, m, m). Returns relaxations of the cells and new weights."""
-        if self.settings["spread"]:  # The heat capacity of a cell over its diagonal was sent as a fourth root.
+        if self.settings["logs"]:  # The couplings were sent as fourth roots.
+            own = inputs[:8 * (27 if k else 7)]
+            inputs = torch.cat([inputs, -torch.log10(own.abs().clamp_min(1e-2))])  # 0 for the full diagonal, 2 for 1e-8 of it.
+        elif self.settings["spread"]:  # The heat capacity of a cell over its diagonal was sent as a fourth root.
             own = inputs[13:8 * 27:27] if k else inputs[6:8 * 7:7]
             inputs = torch.cat([inputs, -1.2 * torch.log10(own.clamp_min(1e-3))])
         raw = (self.coarse if k else self.fine)(inputs[None])[0]
