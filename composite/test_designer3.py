@@ -7,6 +7,7 @@ from composite.gradient3 import INNER, Gradient
 from composite.problems3 import make, moving_spot
 from composite.rollout3 import Matrix, fall, starts
 from composite.solver3 import Options, Setup, condition, simulate
+from composite.teach3 import Muon
 
 N = 16
 
@@ -16,9 +17,9 @@ def problem():
     return make("train", 5, N)
 
 
-def random_net():
+def random_net(**form):
     torch.manual_seed(0)
-    net = Designer(width=8, blocks=1, coarse_width=8, spread=True)
+    net = Designer(width=8, blocks=1, coarse_width=8, **(form or dict(spread=True)))
     for part in (net.fine, net.coarse):
         torch.nn.init.normal_(part[-1].weight, std=0.3)
     return net
@@ -32,8 +33,9 @@ def test_an_untrained_network_is_the_tuned_standard_method(problem):
     assert np.allclose(one, two, rtol=1e-4, atol=1e-6 * np.abs(one).max())
 
 
-def test_any_network_gives_a_valid_solver(problem):
-    net, spots = random_net(), moving_spot("train", 5, 5, N)
+@pytest.mark.parametrize("form", (dict(spread=True), dict(logs=True, groups=4)))
+def test_any_network_gives_a_valid_solver(problem, form):
+    net, spots = random_net(**form), moving_spot("train", 5, 5, N)
     setup = Setup(problem, Options(single=False), **design(net))
     rng = np.random.default_rng(0)
     a, b, Ma, Mb = (np.zeros_like(problem.d) for _ in range(4))
@@ -79,3 +81,13 @@ def test_the_gradient_reaches_the_network(problem):
             bias -= sign * step * move
     assert np.isclose((values[0] - values[1]) / (2 * step), slope, rtol=2e-2)
     assert float(net.coarse[-1].weight.grad.abs().sum()) > 0 and len(PAIRS) == 26
+
+
+def test_muon_moves_every_direction_of_a_layer_by_the_same_amount():
+    layer = torch.nn.Parameter(torch.randn(4, 3, 2, 2, 2))
+    before = layer.detach().clone()
+    layer.grad = torch.randn_like(layer) * torch.tensor([1, 10, 100, 1000.0]).view(4, 1, 1, 1, 1)
+    slope = layer.grad.clone()
+    Muon([layer], lr=0.1).step()
+    move = (before - layer.detach()).flatten(1)
+    assert np.allclose((move @ move.T).numpy(), 0.01 * np.eye(4), atol=1e-5) and float((move * slope.flatten(1)).sum()) > 0
