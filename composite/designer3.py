@@ -208,6 +208,9 @@ class Residual(nn.Module):
         self.body = nn.Sequential(nn.ReLU(), wide, nn.ReLU(), mix)
 
     def forward(self, x, guide=None):
+        if not torch.is_grad_enabled():  # The same, with less new memory.
+            y = x.clone() if guide is None else torch.addcmul(guide[1], x, 1 + guide[0])
+            return self.body[3](self.body[1](y.relu_()).relu_()).add_(x)
         return x + self.body(x if guide is None else torch.addcmul(guide[1], x, 1 + guide[0]))
 
 

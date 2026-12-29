@@ -449,13 +449,24 @@ def add_spot(e, f):
                 f[i + 1, j + 1, k + 1] += a * e[2, k]
 
 
+@jit
+def begin_step(a, b, c, constant, first, second, third, f, u):
+    """f = c + constant and the guess u = first a + second b + third c, from the solutions a, b and c of the last steps."""
+    n = f.shape[0]
+    for i in range(n):
+        for j in range(n):
+            for k in range(n):
+                f[i, j, k] = c[i, j, k] + constant[i, j, k]
+                u[i, j, k] = first * a[i, j, k] + second * b[i, j, k] + third * c[i, j, k]
+
+
 def simulate(p, setup: Setup, spots, steps: int, tol: float = 1e-8, most: int = 500, loads=None, keep=None) -> Record:
     """spots is from problems3.moving_spot. loads(t) may add another heat field. The side temperatures are constant.
     keep(f, u) sees the right-hand side and the guess of every step."""
     o, shape = setup.options, p.d.shape
     big = p.d.size
     past = [p.start.copy() for _ in range(3)]
-    r, r0 = np.zeros(shape), np.zeros(shape)
+    r, r0, f, u = (np.zeros(shape) for _ in range(4))
     work = (np.zeros(shape), np.zeros(shape), np.zeros(shape), np.zeros(big, np.float32))
     H = np.zeros((o.history, big))  # Corrections, orthonormal in the energy.
     held, oldest = 0, 0
@@ -472,12 +483,11 @@ def simulate(p, setup: Setup, spots, steps: int, tol: float = 1e-8, most: int = 
         return -work[0].ravel()
     for t in range(steps):
         begin = time.perf_counter()
-        f = past[2] + constant
+        begin_step(*past, constant, *((1.0, -3.0, 3.0) if t > 1 else (0.0, -1.0, 2.0)), f, u)
         if spots is not None:
             add_spot(spots[t], f)
         if loads is not None:
             f += loads(t)
-        u = 3 * (past[2] - past[1]) + past[0] if t > 1 else 2 * past[2] - past[1]
         start = u.copy() if o.history else u
         if keep:
             keep(f, u)
@@ -506,6 +516,6 @@ def simulate(p, setup: Setup, spots, steps: int, tol: float = 1e-8, most: int = 
             if size > 0:
                 H[oldest] = e / np.sqrt(size)
                 oldest, held = (oldest + 1) % o.history, min(held + 1, o.history)
-        past = [past[1], past[2], u]
+        past, u = [past[1], past[2], u], past[0]  # The oldest solution makes room for the next one.
         times[t] = 1e3 * (time.perf_counter() - begin)
     return Record(1e3 * setup.time, times, counts, residuals, past[2])
