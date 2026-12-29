@@ -21,6 +21,7 @@ from numba import njit
 
 from composite.kernels3 import (advance, coarse_residual, dot, first_sweeps, half_sweep, prolong, residual,
                                 restrict, sweep, update)
+from composite.follow3 import fill, follow, hierarchy
 from composite.local3 import assemble, down, exact_inverse, localise, nodes, up
 from composite.setup3 import grids
 from heat.fast import jit
@@ -37,6 +38,8 @@ class Options:
     history: int = 0  # earlier corrections that the guess is projected on
     coarse_patterns: int = 0  # slow patterns of the second grid
     dig: int = 30  # CG steps on the second grid to find them
+    follow: float = 0.0  # coarse grids that follow the material: how strong a coupling must be, see composite.follow3
+    drop: float = 0.1  # small entries that are left out of their interpolation
     local: int = 0  # patterns per node of a coarse lattice that they are cut into, see composite.local3
     patterns: int = 0  # slow patterns of the finest grid
     learn: int = 2  # time steps that they are learned from
@@ -113,15 +116,29 @@ def coarse_cycle(levels, inverse, cycles, twice_from):
 
 
 @njit(fastmath=True)
-def with_patterns(levels, inverse, cycles, twice_from, V, AV, local):
+def with_patterns(levels, inverse, cycles, twice_from, V, AV, local, other):
     """coarse_cycle with patterns solved exactly before and after. V is orthonormal in the energy of the second grid.
 
     local holds patterns that live around the nodes of a lattice instead, as (B, corner, inverse of their matrix).
+    other holds the grids that follow the material. They are also used before and after.
     """
     f, u = levels[1][7], levels[1][8]
     B, corner, exact = local
+    C, rest = levels[1][4], levels[1][9]
+    if other[1]:
+        mine = np.zeros_like(f)
+        follow(*other, f, mine)
+        coarse_residual(C, f, mine, rest)
+        f[:] = rest
+        coarse_cycle(levels, inverse, cycles, twice_from)
+        coarse_residual(C, f, u, rest)
+        follow(*other, rest, u)
+        for i in range(1, u.shape[0] - 1):
+            for j in range(1, u.shape[0] - 1):
+                for k in range(1, u.shape[0] - 1):
+                    u[i, j, k] += mine[i, j, k]
+        return
     if B.shape[0]:
-        C, rest = levels[1][4], levels[1][9]
         F, mine = np.zeros(exact.shape[0], f.dtype), np.zeros_like(f)
         down(B, corner, f, F)
         up(B, corner, np.dot(exact, F), mine)
@@ -182,16 +199,16 @@ def coarse_update(alpha, p, q, u, r, f):
 
 
 @njit(fastmath=True)
-def coarse_solve(levels, inverse, cycles, twice_from, V, AV, inner, local):
+def coarse_solve(levels, inverse, cycles, twice_from, V, AV, inner, local, other):
     """inner CG steps on the second grid. With more than one, the conditioner depends on the right-hand side."""
     if inner == 1:
-        with_patterns(levels, inverse, cycles, twice_from, V, AV, local)
+        with_patterns(levels, inverse, cycles, twice_from, V, AV, local, other)
         return
     C, f, h = levels[1][4], levels[1][7], levels[1][8]
     r, u, p, q = f.copy(), np.zeros_like(f), np.zeros_like(f), np.zeros_like(f)
     rz = 0.0
     for step in range(inner):
-        with_patterns(levels, inverse, cycles, twice_from, V, AV, local)
+        with_patterns(levels, inverse, cycles, twice_from, V, AV, local, other)
         old, rz = rz, dot(r, h)
         energy = coarse_advance(C, h, rz / old if step else 0.0, p, q)
         if not energy > 0:
@@ -203,7 +220,7 @@ def coarse_solve(levels, inverse, cycles, twice_from, V, AV, inner, local):
 @njit(fastmath=True)
 def condition(data, r, out):
     """out = M r. Symmetric positive definite for relaxations in (0, 2) and inner = 1."""
-    levels, inverse, cycles, twice_from, fine, V, AV, inner, local = data
+    levels, inverse, cycles, twice_from, fine, V, AV, inner, local, other = data
     d, x, y, z, _, w, W, f, u, rest = levels[0]
     f[:] = r
     first_sweeps(d, x, y, z, w, f, u)
@@ -212,7 +229,7 @@ def condition(data, r, out):
         half_sweep(d, x, y, z, w, f, u, 1)
     residual(d, x, y, z, f, u, rest)
     restrict(W, rest, levels[1][7])
-    coarse_solve(levels, inverse, cycles, twice_from, V, AV, inner, local)
+    coarse_solve(levels, inverse, cycles, twice_from, V, AV, inner, local, other)
     prolong(W, levels[1][8], u)
     for _ in range(fine):
         half_sweep(d, x, y, z, w, f, u, 1)
@@ -368,8 +385,9 @@ class Setup:
             V = AV = np.zeros((0, 1))
             corner = nodes(len(inner) // 8)
             exact = exact_inverse(assemble(C, B, corner, (corner.max() + 1) * B.shape[2] // 8))
+        other = hierarchy(C, o.follow, drop=o.drop, kind=kind) if o.follow else (fill([], kind), 0, np.zeros((0, 0), kind))
         local = B.astype(kind), corner, exact.astype(kind)
-        self.data = (levels, inverse, o.cycles, o.twice_from, o.fine, V.astype(kind), AV.astype(kind), o.inner, local)
+        self.data = (levels, inverse, o.cycles, o.twice_from, o.fine, V.astype(kind), AV.astype(kind), o.inner, local, other)
         self.time = time.perf_counter() - begin
 
 

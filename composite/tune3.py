@@ -90,7 +90,18 @@ FOURTH = {
     "64 cut into 8": dict(coarse_patterns=64, dig=100, local=8),
     "32 cut into 4, 2 inner": dict(coarse_patterns=32, dig=50, local=4, inner=2),
 }  # Patterns found by the solver itself and cut into local ones.
-ROUNDS = {"first": VARIANTS, "second": SECOND, "third": THIRD, "fourth": FOURTH}
+FIFTH = {
+    "2 passes": dict(),
+    "2 passes, 3 inner": dict(inner=3),
+    "follow 0.01": dict(follow=0.01),
+    "follow 0.02": dict(follow=0.02),
+    "follow 0.02, all entries": dict(follow=0.02, drop=0.0),
+    "follow 0.04": dict(follow=0.04),
+    "follow 0.02, 2 inner": dict(follow=0.02, inner=2),
+    "follow 0.02, 1 pass": dict(follow=0.02, fine=1),
+    "follow 0.02, relax 1.1": dict(follow=0.02, relax=1.1),
+}  # Coarse grids that follow the material.
+ROUNDS = {"first": VARIANTS, "second": SECOND, "third": THIRD, "fourth": FOURTH, "fifth": FIFTH}
 
 
 def count(job):
