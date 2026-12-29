@@ -1,0 +1,184 @@
+# Tuning the standard method
+
+Training layouts 6000 to 6009 of each family with a moving hot spot, 64 × 64 × 64 cells, residual 1e-8, one CPU thread. Iterations are counted on the first steps of real simulations. Times are set-up plus iterations times the fastest measured time per iteration, so they carry a noise of about 4%. All numbers are ratios to "2 passes" of the same round, as geometric means over the layouts. Lower is better. Later steps than were run count as the average of the last half.
+
+## First round
+
+Fibres, 10 layouts
+
+| Variant | Set-up ms | ms per iteration | Iterations, 10 steps | Iterations, 30 steps | Time, 3 steps | Time, 10 steps | Time, 100 steps |
+|:--|--:|--:|--:|--:|--:|--:|--:|
+| 1 pass, float64 | 56 | 7.9 | 1.07 | 1.11 | 1.00 | 1.01 | 1.08 |
+| 1 pass | 60 | 6.3 | 1.07 | 1.11 | 0.83 | 0.82 | 0.87 |
+| 2 passes | 58 | 8.3 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+| 3 passes | 58 | 11.3 | 0.97 | 0.96 | 1.28 | 1.30 | 1.29 |
+| 2 passes, relax 0.9 | 58 | 8.5 | 1.03 | 1.02 | 1.04 | 1.04 | 1.05 |
+| 2 passes, relax 1.1 | 57 | 8.5 | 0.97 | 0.97 | 0.99 | 0.99 | 0.99 |
+| 2 passes, relax 1.2 | 57 | 8.6 | 0.97 | 0.97 | 1.00 | 1.00 | 1.01 |
+| 2 passes, V-cycle | 57 | 8.0 | 1.26 | 1.25 | 1.19 | 1.21 | 1.22 |
+| 2 passes, W from grid 2 | 59 | 10.3 | 0.73 | 0.74 | 0.93 | 0.93 | 0.98 |
+| 2 passes, project on 2 | 60 | 8.9 | 0.95 | 1.16 | 0.96 | 1.01 | 1.39 |
+| 2 passes, project on 4 | 57 | 8.9 | 0.94 | 1.13 | 0.96 | 1.00 | 1.37 |
+| 2 passes, project on 8 | 57 | 9.2 | 0.88 | 1.09 | 0.98 | 0.97 | 1.41 |
+| 2 passes, 8 coarse patterns | 93 | 8.5 | 0.89 | 0.90 | 0.98 | 0.94 | 0.97 |
+| 2 passes, 16 coarse patterns | 135 | 9.2 | 0.75 | 0.77 | 1.00 | 0.90 | 0.92 |
+| 2 passes, 32 coarse patterns | 216 | 9.4 | 0.61 | 0.63 | 1.02 | 0.83 | 0.81 |
+| 2 passes, 8 learned patterns, 1 step | 57 | 10.5 | 0.78 | 0.80 | 1.13 | 1.06 | 1.18 |
+| 2 passes, 8 learned patterns, 3 steps | 60 | 11.0 | 0.71 | 0.71 | 1.64 | 1.20 | 1.05 |
+| 2 passes, 16 learned patterns, 2 steps | 57 | 12.0 | 0.67 | 0.68 | 1.77 | 1.35 | 1.37 |
+| 2 passes, 16 learned patterns, 4 steps | 57 | 12.3 | 0.62 | 0.60 | 2.57 | 1.61 | 1.26 |
+
+Mixed, 10 layouts
+
+| Variant | Set-up ms | ms per iteration | Iterations, 10 steps | Iterations, 30 steps | Time, 3 steps | Time, 10 steps | Time, 100 steps |
+|:--|--:|--:|--:|--:|--:|--:|--:|
+| 1 pass, float64 | 56 | 7.9 | 1.39 | 1.40 | 1.26 | 1.28 | 1.36 |
+| 1 pass | 60 | 6.3 | 1.39 | 1.40 | 1.06 | 1.04 | 1.09 |
+| 2 passes | 58 | 8.3 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+| 3 passes | 58 | 11.3 | 0.92 | 0.93 | 1.19 | 1.23 | 1.26 |
+| 2 passes, relax 0.9 | 58 | 8.5 | 1.05 | 1.05 | 1.06 | 1.06 | 1.07 |
+| 2 passes, relax 1.1 | 57 | 8.5 | 0.96 | 0.97 | 0.97 | 0.98 | 0.99 |
+| 2 passes, relax 1.2 | 57 | 8.6 | 0.96 | 0.97 | 0.99 | 1.00 | 1.01 |
+| 2 passes, V-cycle | 57 | 8.0 | 1.05 | 1.06 | 1.03 | 1.04 | 1.06 |
+| 2 passes, W from grid 2 | 59 | 10.3 | 0.89 | 0.90 | 1.11 | 1.14 | 1.21 |
+| 2 passes, project on 2 | 60 | 8.9 | 0.93 | 1.01 | 0.96 | 0.99 | 1.09 |
+| 2 passes, project on 4 | 57 | 8.9 | 0.90 | 0.98 | 0.95 | 0.96 | 1.06 |
+| 2 passes, project on 8 | 57 | 9.2 | 0.86 | 0.96 | 0.98 | 0.95 | 1.11 |
+| 2 passes, 8 coarse patterns | 93 | 8.5 | 0.96 | 0.96 | 1.12 | 1.04 | 1.00 |
+| 2 passes, 16 coarse patterns | 135 | 9.2 | 0.95 | 0.95 | 1.32 | 1.17 | 1.08 |
+| 2 passes, 32 coarse patterns | 216 | 9.4 | 0.94 | 0.95 | 1.62 | 1.31 | 1.13 |
+| 2 passes, 8 learned patterns, 1 step | 57 | 10.5 | 0.91 | 0.93 | 1.30 | 1.28 | 1.38 |
+| 2 passes, 8 learned patterns, 3 steps | 60 | 11.0 | 0.88 | 0.91 | 2.27 | 1.64 | 1.33 |
+| 2 passes, 16 learned patterns, 2 steps | 57 | 12.0 | 0.85 | 0.90 | 2.51 | 1.99 | 1.90 |
+| 2 passes, 16 learned patterns, 4 steps | 57 | 12.3 | 0.83 | 0.88 | 4.04 | 2.60 | 1.90 |
+
+## Second round
+
+Fibres, 10 layouts
+
+| Variant | Set-up ms | ms per iteration | Iterations, 10 steps | Iterations, 30 steps | Time, 3 steps | Time, 10 steps | Time, 100 steps |
+|:--|--:|--:|--:|--:|--:|--:|--:|
+| 2 passes | 58 | 8.5 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+| 1 pass | 59 | 5.8 | 1.07 | 1.11 | 0.75 | 0.74 | 0.78 |
+| relax 1.1 | 58 | 8.2 | 0.97 | 0.97 | 0.94 | 0.93 | 0.92 |
+| W2 | 58 | 9.5 | 0.73 | 0.74 | 0.88 | 0.89 | 0.95 |
+| 2 inner | 59 | 11.3 | 0.56 | 0.56 | 0.80 | 0.75 | 0.76 |
+| 3 inner | 59 | 13.6 | 0.44 | 0.46 | 0.76 | 0.72 | 0.77 |
+| V, 2 inner | 59 | 11.1 | 0.67 | 0.67 | 0.92 | 0.88 | 0.88 |
+| V, 3 inner | 59 | 13.7 | 0.51 | 0.51 | 0.87 | 0.82 | 0.84 |
+| 2 inner, relax 1.1 | 58 | 12.3 | 0.54 | 0.55 | 0.84 | 0.79 | 0.80 |
+| 1 pass, 2 inner | 58 | 9.5 | 0.73 | 0.75 | 0.86 | 0.82 | 0.86 |
+| 1 pass, 3 inner | 58 | 10.4 | 0.64 | 0.67 | 0.85 | 0.80 | 0.89 |
+| 16 patterns | 136 | 9.1 | 0.75 | 0.77 | 0.97 | 0.88 | 0.87 |
+| 16 patterns, 2 inner | 135 | 12.7 | 0.50 | 0.52 | 0.93 | 0.82 | 0.83 |
+| 32 patterns | 224 | 9.7 | 0.61 | 0.63 | 1.03 | 0.84 | 0.78 |
+| 32 patterns, 2 inner | 224 | 14.0 | 0.46 | 0.48 | 1.10 | 0.89 | 0.84 |
+| 32 patterns, W2 | 301 | 10.6 | 0.44 | 0.47 | 1.03 | 0.75 | 0.65 |
+| 64 patterns | 405 | 10.4 | 0.47 | 0.50 | 1.28 | 0.89 | 0.78 |
+
+Mixed, 10 layouts
+
+| Variant | Set-up ms | ms per iteration | Iterations, 10 steps | Iterations, 30 steps | Time, 3 steps | Time, 10 steps | Time, 100 steps |
+|:--|--:|--:|--:|--:|--:|--:|--:|
+| 2 passes | 58 | 8.5 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+| 1 pass | 59 | 5.8 | 1.39 | 1.40 | 0.97 | 0.94 | 0.95 |
+| relax 1.1 | 58 | 8.2 | 0.96 | 0.97 | 0.92 | 0.93 | 0.92 |
+| W2 | 58 | 9.5 | 0.89 | 0.90 | 1.07 | 1.11 | 1.20 |
+| 2 inner | 59 | 11.3 | 0.89 | 0.89 | 1.16 | 1.16 | 1.18 |
+| 3 inner | 59 | 13.6 | 0.87 | 0.88 | 1.33 | 1.36 | 1.41 |
+| V, 2 inner | 59 | 11.1 | 0.90 | 0.90 | 1.15 | 1.16 | 1.17 |
+| V, 3 inner | 59 | 13.7 | 0.88 | 0.89 | 1.34 | 1.36 | 1.41 |
+| 2 inner, relax 1.1 | 58 | 12.3 | 0.87 | 0.88 | 1.22 | 1.23 | 1.26 |
+| 1 pass, 2 inner | 58 | 9.5 | 1.36 | 1.36 | 1.46 | 1.46 | 1.51 |
+| 1 pass, 3 inner | 58 | 10.4 | 1.34 | 1.35 | 1.59 | 1.60 | 1.68 |
+| 16 patterns | 136 | 9.1 | 0.95 | 0.95 | 1.29 | 1.14 | 1.04 |
+| 16 patterns, 2 inner | 135 | 12.7 | 0.89 | 0.89 | 1.55 | 1.43 | 1.37 |
+| 32 patterns | 224 | 9.7 | 0.94 | 0.95 | 1.65 | 1.33 | 1.12 |
+| 32 patterns, 2 inner | 224 | 14.0 | 0.88 | 0.89 | 1.96 | 1.67 | 1.49 |
+| 32 patterns, W2 | 301 | 10.6 | 0.88 | 0.89 | 1.93 | 1.46 | 1.17 |
+| 64 patterns | 405 | 10.4 | 0.94 | 0.94 | 2.39 | 1.75 | 1.36 |
+
+## Third round
+
+Fibres, 10 layouts
+
+| Variant | Set-up ms | ms per iteration | Iterations, 10 steps | Iterations, 10 steps | Time, 3 steps | Time, 10 steps | Time, 100 steps |
+|:--|--:|--:|--:|--:|--:|--:|--:|
+| 2 passes | 59 | 8.4 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+| 1 pass | 58 | 5.9 | 1.07 | 1.07 | 0.78 | 0.76 | 0.76 |
+| 1 pass, W2 | 58 | 7.4 | 0.82 | 0.82 | 0.77 | 0.74 | 0.73 |
+| 2 passes, 2 inner | 58 | 11.1 | 0.56 | 0.56 | 0.80 | 0.75 | 0.72 |
+| 2 passes, 3 inner | 58 | 13.1 | 0.44 | 0.44 | 0.75 | 0.71 | 0.68 |
+| 2 passes, 4 inner | 59 | 14.6 | 0.40 | 0.40 | 0.78 | 0.75 | 0.72 |
+| 2 passes, 5 inner | 59 | 16.5 | 0.39 | 0.39 | 0.83 | 0.79 | 0.76 |
+| 2 passes, W2, 2 inner | 58 | 15.2 | 0.45 | 0.45 | 0.88 | 0.83 | 0.80 |
+| 2 passes, W2, 3 inner | 59 | 18.0 | 0.40 | 0.40 | 0.91 | 0.87 | 0.84 |
+| 1 pass, 4 inner | 59 | 11.8 | 0.61 | 0.61 | 0.96 | 0.91 | 0.88 |
+| 1 pass, 16 patterns, W2 | 159 | 9.2 | 0.73 | 0.73 | 1.03 | 0.89 | 0.80 |
+| 1 pass, 32 patterns, W2 | 256 | 8.4 | 0.66 | 0.66 | 1.08 | 0.83 | 0.67 |
+| 2 passes, 16 patterns, W2 | 154 | 10.5 | 0.55 | 0.55 | 0.92 | 0.80 | 0.71 |
+| 2 passes, 24 patterns, W2 | 205 | 11.1 | 0.53 | 0.53 | 1.04 | 0.89 | 0.79 |
+| 2 passes, 32 patterns, W2 | 264 | 11.1 | 0.47 | 0.47 | 1.05 | 0.81 | 0.65 |
+| 2 passes, 48 patterns, W2 | 374 | 11.6 | 0.41 | 0.41 | 1.23 | 0.87 | 0.64 |
+
+## Fourth round: patterns found by the solver, cut into local ones
+
+Fibres, 10 layouts
+
+| Variant | Set-up ms | ms per iteration | Iterations, 10 steps | Iterations, 30 steps | Time, 3 steps | Time, 10 steps | Time, 100 steps |
+|:--|--:|--:|--:|--:|--:|--:|--:|
+| 2 passes | 60 | 9.0 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+| 2 passes, 3 inner | 59 | 13.7 | 0.44 | 0.46 | 0.73 | 0.69 | 0.73 |
+| 2 passes, 32 patterns, W2 | 261 | 11.4 | 0.47 | 0.51 | 1.01 | 0.80 | 0.80 |
+| 16 cut into 4 | 168 | 10.2 | 0.51 | 0.53 | 0.87 | 0.75 | 0.79 |
+| 32 cut into 4 | 260 | 10.4 | 0.49 | 0.51 | 0.96 | 0.74 | 0.66 |
+| 32 cut into 8 | 319 | 11.9 | 0.40 | 0.43 | 1.09 | 0.82 | 0.80 |
+| 64 cut into 4 | 450 | 10.3 | 0.48 | 0.50 | 1.27 | 0.87 | 0.70 |
+| 64 cut into 8 | 512 | 12.2 | 0.40 | 0.43 | 1.38 | 0.89 | 0.69 |
+| 32 cut into 4, 2 inner | 261 | 15.3 | 0.39 | 0.42 | 1.06 | 0.83 | 0.80 |
+
+## Fifth round: grids that follow the material
+
+Fibres, 10 layouts
+
+| Variant | Set-up ms | ms per iteration | Iterations, 10 steps | Iterations, 30 steps | Time, 3 steps | Time, 10 steps | Time, 100 steps |
+|:--|--:|--:|--:|--:|--:|--:|--:|
+| 2 passes | 58 | 8.6 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+| 2 passes, 3 inner | 60 | 13.9 | 0.44 | 0.46 | 0.77 | 0.72 | 0.75 |
+| follow 0.01 | 99 | 12.3 | 0.42 | 0.44 | 0.75 | 0.68 | 0.74 |
+| follow 0.02 | 101 | 11.8 | 0.42 | 0.44 | 0.71 | 0.63 | 0.66 |
+| follow 0.02, all entries | 120 | 13.6 | 0.41 | 0.43 | 0.81 | 0.71 | 0.74 |
+| follow 0.04 | 120 | 13.8 | 0.40 | 0.43 | 0.83 | 0.73 | 0.79 |
+| follow 0.02, 2 inner | 103 | 18.6 | 0.37 | 0.40 | 0.92 | 0.84 | 0.94 |
+| follow 0.02, 1 pass | 105 | 10.2 | 0.60 | 0.64 | 0.86 | 0.76 | 0.83 |
+| follow 0.02, relax 1.1 | 106 | 13.8 | 0.40 | 0.43 | 0.77 | 0.69 | 0.73 |
+
+## Sixth round: one relaxation per pass and colour
+
+Fibres, 10 layouts
+
+| Variant | Set-up ms | ms per iteration | Iterations, 10 steps | Iterations, 30 steps | Time, 3 steps | Time, 10 steps | Time, 100 steps |
+|:--|--:|--:|--:|--:|--:|--:|--:|
+| 2 passes | 59 | 7.6 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+| swing | 57 | 8.2 | 0.96 | 0.93 | 0.96 | 0.91 | 0.78 |
+| less swing | 58 | 8.2 | 0.96 | 0.94 | 0.95 | 0.91 | 0.79 |
+| more swing | 59 | 8.4 | 0.96 | 0.93 | 0.99 | 0.93 | 0.80 |
+| swing, W2 | 57 | 9.8 | 0.70 | 0.70 | 0.86 | 0.82 | 0.75 |
+| follow 0.02 | 100 | 11.3 | 0.42 | 0.44 | 0.72 | 0.64 | 0.65 |
+| swing, follow 0.02 | 103 | 11.2 | 0.39 | 0.42 | 0.66 | 0.56 | 0.53 |
+| swing, follow 0.02, relax 1.1 | 99 | 10.9 | 0.40 | 0.43 | 0.63 | 0.54 | 0.53 |
+| swing, relax 1.1 | 58 | 7.8 | 0.96 | 0.95 | 0.95 | 0.93 | 0.88 |
+
+Mixed, 10 layouts
+
+| Variant | Set-up ms | ms per iteration | Iterations, 10 steps | Iterations, 30 steps | Time, 3 steps | Time, 10 steps | Time, 100 steps |
+|:--|--:|--:|--:|--:|--:|--:|--:|
+| 2 passes | 59 | 7.6 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+| swing | 57 | 8.2 | 0.94 | 0.94 | 0.85 | 0.80 | 0.70 |
+| less swing | 58 | 8.2 | 0.95 | 0.95 | 0.85 | 0.80 | 0.71 |
+| more swing | 59 | 8.4 | 0.94 | 0.94 | 0.87 | 0.82 | 0.72 |
+| swing, W2 | 57 | 9.8 | 0.83 | 0.84 | 0.92 | 0.87 | 0.81 |
+| follow 0.02 | 100 | 11.3 | 0.90 | 0.91 | 1.28 | 1.17 | 1.07 |
+| swing, follow 0.02 | 103 | 11.2 | 0.84 | 0.86 | 1.15 | 1.02 | 0.89 |
+| swing, follow 0.02, relax 1.1 | 99 | 10.9 | 0.84 | 0.87 | 1.10 | 0.98 | 0.87 |
+| swing, relax 1.1 | 58 | 7.8 | 0.94 | 0.95 | 0.90 | 0.88 | 0.84 |

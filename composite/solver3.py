@@ -449,8 +449,9 @@ def add_spot(e, f):
                 f[i + 1, j + 1, k + 1] += a * e[2, k]
 
 
-def simulate(p, setup: Setup, spots, steps: int, tol: float = 1e-8, most: int = 500, loads=None) -> Record:
-    """spots is from problems3.moving_spot. loads(t) may add another heat field. The side temperatures are constant."""
+def simulate(p, setup: Setup, spots, steps: int, tol: float = 1e-8, most: int = 500, loads=None, keep=None) -> Record:
+    """spots is from problems3.moving_spot. loads(t) may add another heat field. The side temperatures are constant.
+    keep(f, u) sees the right-hand side and the guess of every step."""
     o, shape = setup.options, p.d.shape
     big = p.d.size
     past = [p.start.copy() for _ in range(3)]
@@ -478,6 +479,8 @@ def simulate(p, setup: Setup, spots, steps: int, tol: float = 1e-8, most: int = 
             f += loads(t)
         u = 3 * (past[2] - past[1]) + past[0] if t > 1 else 2 * past[2] - past[1]
         start = u.copy() if o.history else u
+        if keep:
+            keep(f, u)
         residual(*fine, f, u, r)
         if held:
             u += ((H[:held] @ r.ravel()) @ H[:held]).reshape(shape)
@@ -485,9 +488,9 @@ def simulate(p, setup: Setup, spots, steps: int, tol: float = 1e-8, most: int = 
         if o.history:
             r0[:] = r
             start = u.copy()
-        T, keep = np.zeros((room, room)), o.patterns > 0 and t < o.learn
-        counts[t], residuals[t] = solve(*fine, f, u, r, setup.data, exact, V, AV, tol, most, work, keep, Z, R, T)
-        if keep and counts[t] > 1:
+        T, learns = np.zeros((room, room)), o.patterns > 0 and t < o.learn
+        counts[t], residuals[t] = solve(*fine, f, u, r, setup.data, exact, V, AV, tol, most, work, learns, Z, R, T)
+        if learns and counts[t] > 1:
             k = min(counts[t], room)
             W, AW, MW, _ = slowest(Z[:k], R[:k], T[:k, :k], o.patterns, product, found)
             found, exact = (W, AW, MW), W

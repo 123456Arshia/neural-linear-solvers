@@ -18,7 +18,7 @@ TOL = 1e-8
 
 
 def starts(p, setup: Setup, spots, steps: int, keep=None) -> list:
-    """(residual, size of the right-hand side) of every time step, or of those in keep."""
+    """(residual, size of the right-hand side, CG steps) of every time step, or of those in keep."""
     fine, shape = (p.d, p.x, p.y, p.z), p.d.shape
     past, out = [p.start.copy() for _ in range(3)], []
     for t in range(steps):
@@ -28,8 +28,7 @@ def starts(p, setup: Setup, spots, steps: int, keep=None) -> list:
         r, h, q, a = (np.zeros(shape) for _ in range(4))
         residual(*fine, f, u, r)
         whole = float(np.sqrt(dot(f, f)))
-        if keep is None or t in keep:
-            out.append((r.copy(), whole))
+        first = r.copy()
         rz = 0.0
         for k in range(500):
             if np.sqrt(dot(r, r)) <= TOL * whole:
@@ -37,6 +36,8 @@ def starts(p, setup: Setup, spots, steps: int, keep=None) -> list:
             condition(setup.data, r, h)
             old, rz = rz, dot(r, h)
             update(rz / advance(*fine, h, rz / old if k else 0.0, a, q), a, q, u, r)
+        if keep is None or t in keep:
+            out.append((first, whole, k))
         past = [past[1], past[2], u]
     return out
 

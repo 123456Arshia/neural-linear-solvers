@@ -1,0 +1,189 @@
+"""The network that sets the numbers of the conditioner in composite.solver3. It looks at each material once.
+
+    net = Designer(width=32, blocks=2)
+    setup = Setup(problem, options, **design(net))
+
+Every grid is cut into blocks of 2 x 2 x 2 cells, the unit that interpolation works on. For every block of the finest grid the
+network sees how strongly its cells are coupled to their neighbours and to their own heat capacity, and the standard
+interpolation weights. It answers with two relaxations for each cell, one for each smoothing pass, and with factors on the
+weights. A second network does the same for all coarser grids. With every answer at zero, the conditioner is the tuned standard
+one. Relaxations stay between 0 and 2, so CG always gets a symmetric positive definite conditioner.
+"""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import torch
+from torch import nn
+
+from heat.fast import jit
+
+INNER = np.s_[1:-1, 1:-1, 1:-1]
+SWING = (0.8, 1.15, 1.3, 0.9)  # The relaxations of the tuned standard method: first pass (first colour, second colour), second pass.
+# The weights in use, as (cell of the block, corner). A cell that stays on the coarse grid has a fixed weight of one.
+PAIRS = np.array([(cell, q) for cell in range(1, 8) for q in range(8) if q & ~cell == 0])
+GROUPS = [[i for i, (c, _) in enumerate(PAIRS) if c == cell] for cell in range(1, 8)]
+FINE_INPUTS, COARSE_INPUTS = 8 * 7 + len(PAIRS), 8 * 27 + len(PAIRS)
+
+
+@jit
+def root(v):
+    return np.sqrt(np.sqrt(v)) if v > 0 else -np.sqrt(np.sqrt(-v))
+
+
+@jit
+def fine_inputs(d, x, y, z, mass, W, pairs, out):
+    m = (d.shape[0] - 2) // 2
+    for a in range(m):
+        for b in range(m):
+            for c in range(m):
+                e = 0
+                for cell in range(8):
+                    i, j, k = 2 * a + 1 + (cell >> 2), 2 * b + 1 + (cell >> 1 & 1), 2 * c + 1 + (cell & 1)
+                    s = 1 / d[i, j, k]
+                    out[e, a, b, c] = root(s * x[i, j, k - 1])
+                    out[e + 1, a, b, c] = root(s * x[i, j, k])
+                    out[e + 2, a, b, c] = root(s * y[i, j - 1, k])
+                    out[e + 3, a, b, c] = root(s * y[i, j, k])
+                    out[e + 4, a, b, c] = root(s * z[i - 1, j, k])
+                    out[e + 5, a, b, c] = root(s * z[i, j, k])
+                    out[e + 6, a, b, c] = root(s * mass[i, j, k])
+                    e += 7
+                for p in range(len(pairs)):
+                    cell, q = pairs[p]
+                    out[e + p, a, b, c] = root(W[2 * a + 1 + (cell >> 2), 2 * b + 1 + (cell >> 1 & 1), 2 * c + 1 + (cell & 1), q])
+
+
+@jit
+def coarse_inputs(C, mass, W, pairs, out):
+    m = (mass.shape[0] - 2) // 2
+    for a in range(m):
+        for b in range(m):
+            for c in range(m):
+                e = 0
+                for cell in range(8):
+                    i, j, k = 2 * a + 1 + (cell >> 2), 2 * b + 1 + (cell >> 1 & 1), 2 * c + 1 + (cell & 1)
+                    s = 1 / C[i, j, k, 13]
+                    for t in range(27):
+                        out[e + t, a, b, c] = root(s * (mass[i, j, k] if t == 13 else C[i, j, k, t]))
+                    e += 27
+                for p in range(len(pairs)):
+                    cell, q = pairs[p]
+                    out[e + p, a, b, c] = root(W[2 * a + 1 + (cell >> 2), 2 * b + 1 + (cell >> 1 & 1), 2 * c + 1 + (cell & 1), q])
+
+
+@jit
+def take(W, pairs, out):
+    m = (W.shape[0] - 2) // 2
+    for a in range(m):
+        for b in range(m):
+            for c in range(m):
+                for p in range(len(pairs)):
+                    cell, q = pairs[p]
+                    out[p, a, b, c] = W[2 * a + 1 + (cell >> 2), 2 * b + 1 + (cell >> 1 & 1), 2 * c + 1 + (cell & 1), q]
+
+
+@jit
+def put(values, pairs, W):
+    m = (W.shape[0] - 2) // 2
+    for a in range(m):
+        for b in range(m):
+            for c in range(m):
+                for p in range(len(pairs)):
+                    cell, q = pairs[p]
+                    W[2 * a + 1 + (cell >> 2), 2 * b + 1 + (cell >> 1 & 1), 2 * c + 1 + (cell & 1), q] = values[p, a, b, c]
+
+
+def join(v):
+    """(8 * count, m, m, m) values of the cells of every block as (count, 2m, 2m, 2m) fields."""
+    m = v.shape[-1]
+    return v.reshape(-1, 2, 2, 2, m, m, m).permute(0, 4, 1, 5, 2, 6, 3).reshape(-1, 2 * m, 2 * m, 2 * m)
+
+
+class Residual(nn.Module):
+    def __init__(self, width: int):
+        super().__init__()
+        self.body = nn.Sequential(nn.ReLU(), nn.Conv3d(width, width, 3, padding=1), nn.ReLU(), nn.Conv3d(width, width, 1))
+
+    def forward(self, x):
+        return x + self.body(x)
+
+
+def stack(inputs: int, width: int, blocks: int, outputs: int) -> nn.Sequential:
+    net = nn.Sequential(nn.Conv3d(inputs, width, 1), *[Residual(width) for _ in range(blocks)], nn.ReLU(), nn.Conv3d(width, outputs, 1))
+    nn.init.zeros_(net[-1].weight)
+    nn.init.zeros_(net[-1].bias)
+    return net
+
+
+class Designer(nn.Module):
+    """coarse: give the coarse grids a network of their own, or leave them standard."""
+
+    def __init__(self, width: int = 32, blocks: int = 2, coarse_width: int = 32, coarse_blocks: int = 1):
+        super().__init__()
+        self.settings = dict(width=width, blocks=blocks, coarse_width=coarse_width, coarse_blocks=coarse_blocks)
+        self.fine = stack(FINE_INPUTS, width, blocks, 16 + len(PAIRS))
+        self.coarse = stack(COARSE_INPUTS, coarse_width, coarse_blocks, 8 + len(PAIRS)) if coarse_width else None
+        first = torch.tensor([bin(cell).count("1") % 2 == 0 for cell in range(8)])  # The colour that is smoothed first.
+        base = [torch.where(first, SWING[2 * k], SWING[2 * k + 1]) for k in range(2)]
+        self.register_buffer("base", torch.cat([torch.log(s / (2 - s)) for s in base])[:, None, None, None])
+
+    def forward(self, k: int, inputs, W):
+        """inputs and standard weights of one grid, as (channels, m, m, m). Returns relaxations of the cells and new weights."""
+        raw = (self.coarse if k else self.fine)(inputs[None])[0]
+        count = 8 if k else 16
+        relax = 2 * torch.sigmoid(raw[:count] if k else raw[:count] + self.base)
+        grow = W * torch.exp(3 * torch.tanh(raw[count:] / 3))
+        parts = []
+        for group in GROUPS:  # The weights of one cell keep the sum of their sizes.
+            a, b = group[0], group[-1] + 1
+            whole, size = W[a:b].abs().sum(0, keepdim=True), grow[a:b].abs().sum(0, keepdim=True)
+            parts.append(grow[a:b] * (whole / size.clamp_min(1e-30)))
+        return join(relax), torch.cat(parts)
+
+
+class Hands:
+    """Lets the network act on a set-up. choose and passes are what composite.solver3.Setup and composite.gradient3 expect.
+
+    With learn, the network's answers are kept in self.answers, so that gradients can be sent back into it."""
+
+    def __init__(self, net: Designer, learn: bool = False):
+        self.net, self.learn, self.fields, self.answers = net, learn, None, {}
+
+    def choose(self, k, matrix, mass, loss, W):
+        ones = np.ones(tuple(n - 2 for n in mass.shape), np.float32)
+        if k and self.net.coarse is None:
+            return ones
+        m = ones.shape[0] // 2
+        inputs, old = np.empty((COARSE_INPUTS if k else FINE_INPUTS, m, m, m), np.float32), np.empty((len(PAIRS), m, m, m), np.float32)
+        coarse_inputs(matrix, mass, W, PAIRS, inputs) if k else fine_inputs(*matrix, mass, W, PAIRS, inputs)
+        take(W, PAIRS, old)
+        with torch.set_grad_enabled(self.learn):
+            relax, new = self.net(k, torch.from_numpy(inputs), torch.from_numpy(old))
+        self.answers[k] = relax, new
+        put(new.detach().numpy(), PAIRS, W)
+        if k == 0:
+            self.fields = relax.detach().numpy()
+            return ones
+        return relax.detach().numpy()[0]
+
+    def passes(self):
+        return self.fields
+
+    def send_back(self, gradients):
+        """gradients is what composite.gradient3.Gradient.finish returns."""
+        passes, relax, weights = gradients
+        outputs, slopes = [], []
+        for k, (r, new) in self.answers.items():
+            g = np.empty(new.shape, np.float32)
+            take(np.pad(weights[k], ((1, 1), (1, 1), (1, 1), (0, 0))), PAIRS, g)
+            outputs += [r, new]
+            slopes += [torch.from_numpy(np.stack(passes) if k == 0 else relax[k][None]).float(), torch.from_numpy(g)]
+        torch.autograd.backward(outputs, slopes)
+
+
+def design(net: Designer) -> dict:
+    """The arguments of composite.solver3.Setup that put the network to work."""
+    hands = Hands(net)
+    return dict(choose=hands.choose, passes=hands.passes)

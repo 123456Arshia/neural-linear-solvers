@@ -27,6 +27,29 @@ Written before any result on the new problems. The label *Arshia* identifies set
 
 At most three designs are trained. The test layouts are opened once. Every trained network is reported.
 
+### Choice of the problem
+
+*Written on 2026-12-29 after the checks without training and before the first network was trained.*
+
+**Baselines after six rounds of tuning** on training layouts 6000 to 6009 of each family (`results/three/tuning.md`):
+
+- A: two smoothing passes with their own relaxation for each pass and colour (0.8, 1.15, 1.3, 0.9), a V-cycle that turns into a W-cycle from grid 3, a float32 conditioner.
+- B, and C on fibres: the same plus coarse grids that follow the material (smoothed aggregation on the second grid, `follow3.py`), used before and after the regular ones. This takes 32 to 39% off the total time of the regular grids alone. It is a standard method and needs no network.
+
+**Room.** All relaxations and interpolation weights of all grids were fitted to one material at a time, by gradient descent through real CG runs, and then used in the real solver on 30 time steps. The fitted solver costs the same per iteration as the baseline, so the saving in iterations carries over to the time, minus the network's running time (roughly 150 ms per material).
+
+| Problem | Iterations saved by the fit | Room in total time |
+|:--|--:|:--|
+| A, 100 steps | 24 to 29% (4 layouts, 6 more running) | about 22%, a simulation takes about 4 s |
+| B, 100 steps | 19 to 22% (4 layouts) | about 17% |
+| C, 3 and 10 steps | the same, or less | none to 5%: the network's running time eats the saving |
+
+**Problem A is chosen.** It has the most room, and it is also the most general set of materials.
+
+**Design 1** (`designer3.py`): one look at each material. A small convolutional network over blocks of 2 × 2 × 2 cells gives every cell of the finest grid two relaxations and factors on its interpolation weights. A second one does the same for all coarser grids. It is trained on what counts, the fall of the residual in real CG runs, with exact gradients (`gradient3.py`, `teach3.py`).
+
+**Layouts.** Training: `train` from 20000 on. Watching the training: `val` 100 to 111. Deciding whether a design reached 10%: `val` 140 to 159, whole simulations of 100 steps, timed alone. Test: `test` layouts, never used so far with this problem, opened once for at least three networks that differ only in their random start.
+
 ---
 
 # Version 1

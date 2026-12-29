@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from composite.follow3 import follow, hierarchy
 from composite.kernels3 import coarse_residual, first_sweeps, half_sweep, prolong, residual, restrict, sweep
 from composite.setup3 import grids
 from heat.fast import jit
@@ -176,12 +177,15 @@ def galerkin_back(d, x, y, z, C, W, g, gW, gC):
 
 
 class Gradient:
-    """passes: one field of relaxations over the inner cells for each smoothing pass of the finest grid. choose(k, matrix, mass,
-    loss, W) is as in setup3.grids and may change the weights of every grid. Its relaxations count on the coarse grids only."""
+    """passes: one field of relaxations over the inner cells for each smoothing pass of the finest grid, or a function that
+    returns them once choose has been called. choose(k, matrix, mass,
+    loss, W) is as in setup3.grids and may change the weights of every grid. Its relaxations count on the coarse grids only.
+    bar adds the grids of composite.follow3. The gradient takes them as given, although they follow the second grid."""
 
-    def __init__(self, p, passes, choose=None, cycles: int = 2, twice_from: int = 2, kind=np.float32):
+    def __init__(self, p, passes, choose=None, cycles: int = 2, twice_from: int = 2, kind=np.float32, bar: float = 0.0):
         self.levels, self.inverse, second = grids(p.d, p.x, p.y, p.z, 1.0, choose, kind)
         self.cycles, self.twice_from, self.kind, self.fine = cycles, twice_from, kind, (p.d, p.x, p.y, p.z)
+        passes = passes() if callable(passes) else passes
         self.relax = [np.asarray(v, kind) for v in passes]
         self.w = [np.zeros(p.d.shape, kind) for _ in passes]
         for w, v in zip(self.w, self.relax):
@@ -191,6 +195,7 @@ class Gradient:
         self.gw, self.gW = [zero(l[5]) for l in self.levels], [zero(l[6]) for l in self.levels]
         self.gC = [zero(l[4]) for l in self.levels]
         self.tape = []
+        self.other = hierarchy(second, bar, drop=0.1, kind=kind) if bar else None
 
     def apply(self, r):
         d, x, y, z, _, _, W, _, _, _ = self.levels[0]
@@ -206,12 +211,38 @@ class Gradient:
         rest, F = np.zeros_like(f), np.zeros_like(self.levels[1][7])
         residual(d, x, y, z, f, u, rest)
         restrict(W, rest, F)
-        X, below = self._down(1, F)
+        X, below = self._second(F)
         prolong(W, X, u)
         for k in reversed(range(len(self.w))):
             smooth(k, 1), smooth(k, 0)
         self.tape.append((states, rest, X, below))
         return u.astype(r.dtype)
+
+    def _second(self, f):
+        """The second grid and everything below, as with_patterns in composite.solver3."""
+        if self.other is None:
+            return self._down(1, f)
+        C, first, r, last = self.levels[1][4], np.zeros_like(f), np.zeros_like(f), np.zeros_like(f)
+        follow(*self.other, f, first)
+        coarse_residual(C, f, first, r)
+        u, tape = self._down(1, r)
+        middle = u.copy()
+        coarse_residual(C, r, u, last)
+        follow(*self.other, last, u)
+        return u + first, (first, middle, tape)
+
+    def _second_back(self, ubar, tape):
+        if self.other is None:
+            return self._up(1, ubar, tape)
+        first, middle, tape = tape
+        C, gC, lbar, start = self.levels[1][4], self.gC[1], np.zeros_like(ubar), ubar.copy()
+        follow(*self.other, ubar, lbar)
+        product_back(C, lbar, middle, ubar, gC)
+        rbar = self._up(1, ubar, tape) + lbar
+        product_back(C, rbar, first, start, gC)
+        fbar = rbar.copy()
+        follow(*self.other, start, fbar)
+        return fbar
 
     def _down(self, k, f):
         if k == len(self.levels) - 1:
@@ -249,7 +280,7 @@ class Gradient:
         Xbar = np.zeros_like(X)
         restrict(W, ubar, Xbar)
         weights_back(W, ubar, X, self.gW[0])
-        Fbar, rbar, moved = self._up(1, Xbar, below), np.zeros_like(ubar), np.zeros_like(ubar)
+        Fbar, rbar, moved = self._second_back(Xbar, below), np.zeros_like(ubar), np.zeros_like(ubar)
         prolong(W, Fbar, rbar)
         weights_back(W, rest, Fbar, self.gW[0])
         fbar += rbar

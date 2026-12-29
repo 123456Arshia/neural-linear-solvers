@@ -52,3 +52,15 @@ def test_gradient(family):
         below = value()
         field[:] = keep
         assert np.isclose((above - below) / (2 * step), (slope * move).sum(), rtol=1e-5), name
+
+
+def test_with_the_grids_that_follow_the_material():
+    p, rng = make("train", 3, 32, family="fibres"), np.random.default_rng(0)
+    r, g, out = np.zeros_like(p.d), np.zeros_like(p.d), np.zeros_like(p.d)
+    r[INNER], g[INNER] = rng.standard_normal((2, 32, 32, 32))
+    one = np.ones((32,) * 3)
+    run = Gradient(p, [one, one], kind=np.float64, bar=0.02)
+    mine = run.apply(r)
+    condition(Setup(p, Options(single=False, follow=0.02)).data, r, out)
+    assert np.allclose(mine, out, rtol=1e-9, atol=1e-11 * np.abs(out).max())
+    assert np.allclose(run.back(g), run.apply(g), rtol=1e-7, atol=1e-9 * np.abs(g).max())
