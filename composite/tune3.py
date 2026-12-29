@@ -40,6 +40,57 @@ VARIANTS = {
     "2 passes, 16 learned patterns, 2 steps": dict(patterns=16, learn=2),
     "2 passes, 16 learned patterns, 4 steps": dict(patterns=16, learn=4),
 }
+SECOND = {
+    "2 passes": dict(),
+    "1 pass": dict(fine=1),
+    "relax 1.1": dict(relax=1.1),
+    "W2": dict(twice_from=1),
+    "2 inner": dict(inner=2),
+    "3 inner": dict(inner=3),
+    "V, 2 inner": dict(cycles=1, inner=2),
+    "V, 3 inner": dict(cycles=1, inner=3),
+    "2 inner, relax 1.1": dict(inner=2, relax=1.1),
+    "1 pass, 2 inner": dict(fine=1, inner=2),
+    "1 pass, 3 inner": dict(fine=1, inner=3),
+    "16 patterns": dict(coarse_patterns=16, dig=30),
+    "16 patterns, 2 inner": dict(coarse_patterns=16, dig=30, inner=2),
+    "32 patterns": dict(coarse_patterns=32, dig=60),
+    "32 patterns, 2 inner": dict(coarse_patterns=32, dig=60, inner=2),
+    "32 patterns, W2": dict(coarse_patterns=32, dig=60, twice_from=1),
+    "64 patterns": dict(coarse_patterns=64, dig=120),
+}  # After VARIANTS showed that fibres need more work on the coarse grids.
+THIRD = {
+    "2 passes": dict(),
+    "1 pass": dict(fine=1),
+    "1 pass, W2": dict(fine=1, twice_from=1),
+    "2 passes, 2 inner": dict(inner=2),
+    "2 passes, 3 inner": dict(inner=3),
+    "2 passes, 4 inner": dict(inner=4),
+    "2 passes, 5 inner": dict(inner=5),
+    "2 passes, W2, 2 inner": dict(twice_from=1, inner=2),
+    "2 passes, W2, 3 inner": dict(twice_from=1, inner=3),
+    "1 pass, 4 inner": dict(fine=1, inner=4),
+    "1 pass, 16 patterns, W2": dict(fine=1, twice_from=1, coarse_patterns=16, dig=25),
+    "1 pass, 32 patterns, W2": dict(fine=1, twice_from=1, coarse_patterns=32, dig=50),
+    "2 passes, 16 patterns, W2": dict(twice_from=1, coarse_patterns=16, dig=25),
+    "2 passes, 24 patterns, W2": dict(twice_from=1, coarse_patterns=24, dig=35),
+    "2 passes, 32 patterns, W2": dict(twice_from=1, coarse_patterns=32, dig=50),
+    "2 passes, 48 patterns, W2": dict(twice_from=1, coarse_patterns=48, dig=80),
+}  # For fibre materials with few solves.
+
+
+FOURTH = {
+    "2 passes": dict(),
+    "2 passes, 3 inner": dict(inner=3),
+    "2 passes, 32 patterns, W2": dict(twice_from=1, coarse_patterns=32, dig=50),
+    "16 cut into 4": dict(coarse_patterns=16, dig=25, local=4),
+    "32 cut into 4": dict(coarse_patterns=32, dig=50, local=4),
+    "32 cut into 8": dict(coarse_patterns=32, dig=50, local=8),
+    "64 cut into 4": dict(coarse_patterns=64, dig=100, local=4),
+    "64 cut into 8": dict(coarse_patterns=64, dig=100, local=8),
+    "32 cut into 4, 2 inner": dict(coarse_patterns=32, dig=50, local=4, inner=2),
+}  # Patterns found by the solver itself and cut into local ones.
+ROUNDS = {"first": VARIANTS, "second": SECOND, "third": THIRD, "fourth": FOURTH}
 
 
 def count(job):
@@ -49,13 +100,13 @@ def count(job):
     return family, number, name, record.counts.tolist(), float(record.residuals.max())
 
 
-def clock(chosen: dict, rounds: int = 4, iterations: int = 12) -> dict:
+def clock(chosen: dict, rounds: int = 3, iterations: int = 20) -> dict:
     """Milliseconds of a set-up, of an iteration, of a step without its iterations, and of all learning steps on top of that.
 
     The variants take turns, and the fastest turn counts, so slow moments of the machine do not favour one of them.
     """
     p = make("train", 6001, family="fibres")
-    spots, shape, found = moving_spot("train", 6000, 8), p.d.shape, {}
+    spots, shape, found = moving_spot("train", 6000, 6), p.d.shape, {}
     f = p.start + p.loads[0]
     for turn in range(rounds + 1):
         for name, options in chosen.items():
@@ -63,11 +114,13 @@ def clock(chosen: dict, rounds: int = 4, iterations: int = 12) -> dict:
             setup = Setup(p, o)
             work = (np.zeros(shape), np.zeros(shape), np.zeros(shape), np.zeros(p.d.size, np.float32))
             V, Z = np.zeros((o.patterns, p.d.size if o.patterns else 1), np.float32), np.zeros((1, 1))
-            u, r = np.zeros(shape), f.copy()
-            begin = time.perf_counter()
-            solve(p.d, p.x, p.y, p.z, f, u, r, setup.data, np.zeros((0, 1)), V, V, 0.0, iterations, work, False, Z, Z, Z)
+            u, r = np.zeros(shape), np.zeros(shape)
+            for steps in (1, iterations):  # The first call only touches the memory.
+                u[:], r[:] = 0.0, f
+                begin = time.perf_counter()
+                solve(p.d, p.x, p.y, p.z, f, u, r, setup.data, np.zeros((0, 1)), V, V, 0.0, steps, work, False, Z, Z, Z)
             each = 1e3 * (time.perf_counter() - begin) / iterations
-            record = simulate(p, setup, spots, 8)
+            record = simulate(p, setup, spots, 6)
             if turn == 0:  # Compiles.
                 continue
             now = found.setdefault(name, dict(setup=[], each=[], times=[], counts=record.counts, learn=o.learn if o.patterns else 0))
@@ -94,12 +147,12 @@ def main() -> None:
     parser.add_argument("--family", default="mixed", choices=("mixed", "fibres"))
     parser.add_argument("--layouts", type=int, nargs="+", default=list(range(6000, 6010)))
     parser.add_argument("--steps", type=int, default=50)
-    parser.add_argument("--variants", nargs="+", default=list(VARIANTS))
-    parser.add_argument("--extra", type=json.loads, default={}, help="more variants, as a JSON object of options by name")
+    parser.add_argument("--round", default="first", choices=ROUNDS)
+    parser.add_argument("--extra", type=json.loads, default={}, help="other variants, as a JSON object of options by name")
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    chosen = args.extra or {name: VARIANTS[name] for name in args.variants}
+    chosen = args.extra or ROUNDS[args.round]
     found = json.loads(args.output.read_text()) if args.output.exists() else {}
     if args.what == "clock":
         for name, times in clock(chosen).items():

@@ -9,7 +9,8 @@ from composite.solver3 import Options, Setup, condition, simulate
 
 N, STEPS = 16, 12
 EVERY = [Options(), Options(fine=1, single=False), Options(fine=3, relax=1.1), Options(history=4), Options(coarse_patterns=6, dig=12),
-         Options(patterns=6), Options(history=3, coarse_patterns=6, dig=12, patterns=6, learn=3), Options(cycles=1), Options(twice_from=1)]
+         Options(patterns=6), Options(history=3, coarse_patterns=6, dig=12, patterns=6, learn=3), Options(cycles=1), Options(twice_from=1), Options(inner=3)]
+LOCAL = Options(coarse_patterns=12, dig=20, local=3)
 
 
 @pytest.fixture(scope="module", params=["mixed", "fibres"])
@@ -28,7 +29,7 @@ def test_every_variant_gives_the_direct_solution(problem, options):
     assert np.abs(record.last[INNER].ravel() - u).max() < 1e-4 * np.abs(u).max()
 
 
-@pytest.mark.parametrize("options", EVERY)
+@pytest.mark.parametrize("options", [o for o in EVERY if o.inner == 1])
 def test_the_conditioner_is_symmetric_and_positive(problem, options):
     p, rng = problem, np.random.default_rng(0)
     data = Setup(p, Options(**{**options.__dict__, "single": False})).data
@@ -51,11 +52,11 @@ def test_one_pass_is_the_old_box_multigrid(problem):
 def test_coarse_patterns_are_solved_exactly(problem):
     from composite.solver3 import coarse_product, coarse_solve
     data = Setup(problem, Options(coarse_patterns=5, dig=12, single=False)).data
-    levels, inverse, cycles, twice_from, _, V, AV = data
+    levels, inverse, cycles, twice_from, _, V, AV, inner, local = data
     assert np.allclose(V @ AV.T, np.eye(5), atol=1e-8)
     f = coarse_product(levels[1][4], V[2]).reshape(levels[1][7].shape)
     levels[1][7][:] = f
-    coarse_solve(levels, inverse, cycles, twice_from, V, AV)
+    coarse_solve(levels, inverse, cycles, twice_from, V, AV, inner, local)
     assert np.allclose(levels[1][8].ravel(), V[2], atol=1e-8 * np.abs(V[2]).max())
 
 
@@ -88,3 +89,34 @@ def test_the_spot_stays_inside_and_moves():
 def test_the_fibre_family_does_not_change_the_old_layouts():
     old, new = make("train", 6, N), make("train", 6, N, family="fibres")
     assert new.pattern == "fibres" and new.contrast >= 1e4 and not np.array_equal(old.k, new.k)
+
+
+@pytest.fixture(scope="module")
+def larger():
+    return make("train", 4, 32, family="fibres")  # The second grid needs at least one block of 8 cells.
+
+
+def test_local_patterns_keep_the_solution_and_the_symmetry(larger):
+    p, rng, spots = larger, np.random.default_rng(0), moving_spot("train", 4, 6, 32)
+    plain, local = simulate(p, Setup(p, Options()), spots, 6), simulate(p, Setup(p, LOCAL), spots, 6)
+    assert np.abs(plain.last - local.last).max() < 1e-5 * np.abs(plain.last).max()
+    assert local.counts.sum() <= plain.counts.sum()
+    data = Setup(p, Options(**{**LOCAL.__dict__, "single": False})).data
+    a, b, Ma, Mb = (np.zeros_like(p.d) for _ in range(4))
+    a[INNER], b[INNER] = rng.standard_normal((2, 32, 32, 32))
+    condition(data, a, Ma), condition(data, b, Mb)
+    assert np.isclose((a * Mb).sum(), (b * Ma).sum(), rtol=1e-8) and (a * Ma).sum() > 0
+
+
+def test_the_matrix_of_the_local_patterns(larger):
+    from composite.local3 import assemble, down, hats, nodes, up
+    from composite.solver3 import coarse_product
+    p, rng = larger, np.random.default_rng(0)
+    C, corner = grids(p.d, p.x, p.y, p.z)[2], nodes(2)
+    B = rng.standard_normal((8, 512, 16)) * np.repeat(hats(8), 2, 1)
+    E, F, G = assemble(C, B, corner, 54), rng.standard_normal(54), np.zeros(54)
+    u = np.zeros(C.shape[:3])
+    up(B, corner, F, u)
+    down(B, corner, coarse_product(C, u.ravel()).reshape(u.shape), G)
+    assert np.allclose(E @ F, G, rtol=1e-10, atol=1e-10 * np.abs(G).max()) and np.allclose(E, E.T)
+    assert np.allclose(hats(8).sum(1), 1)

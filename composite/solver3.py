@@ -21,6 +21,7 @@ from numba import njit
 
 from composite.kernels3 import (advance, coarse_residual, dot, first_sweeps, half_sweep, prolong, residual,
                                 restrict, sweep, update)
+from composite.local3 import assemble, down, exact_inverse, localise, nodes, up
 from composite.setup3 import grids
 from heat.fast import jit
 
@@ -31,10 +32,12 @@ class Options:
     relax: float = 1.0
     cycles: int = 2
     twice_from: int = 2
+    inner: int = 1  # CG steps on the second grid per use of the conditioner, each with one cycle (a K-cycle)
     single: bool = True  # conditioner in float32
     history: int = 0  # earlier corrections that the guess is projected on
     coarse_patterns: int = 0  # slow patterns of the second grid
     dig: int = 30  # CG steps on the second grid to find them
+    local: int = 0  # patterns per node of a coarse lattice that they are cut into, see composite.local3
     patterns: int = 0  # slow patterns of the finest grid
     learn: int = 2  # time steps that they are learned from
 
@@ -110,12 +113,32 @@ def coarse_cycle(levels, inverse, cycles, twice_from):
 
 
 @njit(fastmath=True)
-def coarse_solve(levels, inverse, cycles, twice_from, V, AV):
-    """coarse_cycle with the patterns V removed exactly before and after. V is orthonormal in the energy of the second grid."""
+def with_patterns(levels, inverse, cycles, twice_from, V, AV, local):
+    """coarse_cycle with patterns solved exactly before and after. V is orthonormal in the energy of the second grid.
+
+    local holds patterns that live around the nodes of a lattice instead, as (B, corner, inverse of their matrix).
+    """
+    f, u = levels[1][7], levels[1][8]
+    B, corner, exact = local
+    if B.shape[0]:
+        C, rest = levels[1][4], levels[1][9]
+        F, mine = np.zeros(exact.shape[0], f.dtype), np.zeros_like(f)
+        down(B, corner, f, F)
+        up(B, corner, np.dot(exact, F), mine)
+        coarse_residual(C, f, mine, rest)
+        f[:] = rest
+        coarse_cycle(levels, inverse, cycles, twice_from)
+        coarse_residual(C, f, u, rest)
+        down(B, corner, rest, F)
+        up(B, corner, np.dot(exact, F), u)
+        for i in range(1, u.shape[0] - 1):
+            for j in range(1, u.shape[0] - 1):
+                for k in range(1, u.shape[0] - 1):
+                    u[i, j, k] += mine[i, j, k]
+        return
     if V.shape[0] == 0:
         coarse_cycle(levels, inverse, cycles, twice_from)
         return
-    f, u = levels[1][7], levels[1][8]
     size, shape = f.size, f.shape
     c = np.dot(V, f.reshape(size))
     f -= np.dot(c, AV).reshape(shape)
@@ -123,10 +146,64 @@ def coarse_solve(levels, inverse, cycles, twice_from, V, AV):
     u += np.dot(c - np.dot(AV, u.reshape(size)), V).reshape(shape)
 
 
+@jit
+def coarse_advance(C, h, beta, p, q):
+    """p = h + beta p and q = C p. Returns p'q."""
+    n, total = C.shape[0] - 2, 0.0
+    beta = p.dtype.type(beta)
+    for i in range(1, n + 1):
+        for j in range(1, n + 1):
+            for k in range(1, n + 1):
+                p[i, j, k] = h[i, j, k] + beta * p[i, j, k]
+    for i in range(1, n + 1):
+        for j in range(1, n + 1):
+            for k in range(1, n + 1):
+                v, t = 2 * C[i, j, k, 13] * p[i, j, k], 0
+                for a in range(i - 1, i + 2):
+                    for b in range(j - 1, j + 2):
+                        v -= C[i, j, k, t] * p[a, b, k - 1] + C[i, j, k, t + 1] * p[a, b, k] + C[i, j, k, t + 2] * p[a, b, k + 1]
+                        t += 3
+                q[i, j, k] = v
+                total += p[i, j, k] * v
+    return total
+
+
+@jit
+def coarse_update(alpha, p, q, u, r, f):
+    """u += alpha p and r -= alpha q, with a copy of r in f."""
+    n = p.shape[0] - 2
+    alpha = p.dtype.type(alpha)
+    for i in range(1, n + 1):
+        for j in range(1, n + 1):
+            for k in range(1, n + 1):
+                u[i, j, k] += alpha * p[i, j, k]
+                r[i, j, k] -= alpha * q[i, j, k]
+                f[i, j, k] = r[i, j, k]
+
+
+@njit(fastmath=True)
+def coarse_solve(levels, inverse, cycles, twice_from, V, AV, inner, local):
+    """inner CG steps on the second grid. With more than one, the conditioner depends on the right-hand side."""
+    if inner == 1:
+        with_patterns(levels, inverse, cycles, twice_from, V, AV, local)
+        return
+    C, f, h = levels[1][4], levels[1][7], levels[1][8]
+    r, u, p, q = f.copy(), np.zeros_like(f), np.zeros_like(f), np.zeros_like(f)
+    rz = 0.0
+    for step in range(inner):
+        with_patterns(levels, inverse, cycles, twice_from, V, AV, local)
+        old, rz = rz, dot(r, h)
+        energy = coarse_advance(C, h, rz / old if step else 0.0, p, q)
+        if not energy > 0:
+            break
+        coarse_update(rz / energy, p, q, u, r, f)
+    h[:] = u
+
+
 @njit(fastmath=True)
 def condition(data, r, out):
-    """out = M r. Symmetric positive definite for relaxations in (0, 2)."""
-    levels, inverse, cycles, twice_from, fine, V, AV = data
+    """out = M r. Symmetric positive definite for relaxations in (0, 2) and inner = 1."""
+    levels, inverse, cycles, twice_from, fine, V, AV, inner, local = data
     d, x, y, z, _, w, W, f, u, rest = levels[0]
     f[:] = r
     first_sweeps(d, x, y, z, w, f, u)
@@ -135,7 +212,7 @@ def condition(data, r, out):
         half_sweep(d, x, y, z, w, f, u, 1)
     residual(d, x, y, z, f, u, rest)
     restrict(W, rest, levels[1][7])
-    coarse_solve(levels, inverse, cycles, twice_from, V, AV)
+    coarse_solve(levels, inverse, cycles, twice_from, V, AV, inner, local)
     prolong(W, levels[1][8], u)
     for _ in range(fine):
         half_sweep(d, x, y, z, w, f, u, 1)
@@ -167,6 +244,7 @@ def solve(d, x, y, z, f, u, r, data, exact, V, AV, tol, most, work, keep, Z, R, 
     V are patterns to solve exactly in every step, and exact are the same ones in float64.
     """
     h, p, q, h4 = work
+    before = np.zeros_like(r) if data[7] > 1 else r
     whole, size, k = np.sqrt(dot(f, f)), np.sqrt(dot(r, r)), 0
     while size > tol * whole and k < most:
         if exact.shape[0]:  # The correction below expects that the patterns' share of the error is gone.
@@ -179,6 +257,10 @@ def solve(d, x, y, z, f, u, r, data, exact, V, AV, tol, most, work, keep, Z, R, 
                 correct(V, AV, r, h, h4)
             old, rz = rz, dot(r, h)
             beta = 0.0 if first else rz / old
+            if data[7] > 1:  # The conditioner changes from step to step, so beta needs the last residual.
+                if not first:
+                    beta -= dot(before, h) / old
+                before[:] = r
             if keep and k < Z.shape[0]:
                 s = 1 / np.sqrt(rz)
                 Z[k] = s * h.reshape(h.size)
@@ -198,7 +280,7 @@ def solve(d, x, y, z, f, u, r, data, exact, V, AV, tol, most, work, keep, Z, R, 
 
 
 @njit(fastmath=True)
-def coarse_lanczos(levels, inverse, C, cycles, twice_from, f, Z, R, T):
+def coarse_lanczos(levels, inverse, C, cycles, twice_from, f, Z, T):
     """CG on the second grid with its own cycle as the conditioner, only to collect the directions of the Lanczos process."""
     work = levels[1][7]
     r, p, q, zero = f.copy(), np.zeros_like(f), np.zeros_like(f), np.zeros_like(f)
@@ -209,9 +291,7 @@ def coarse_lanczos(levels, inverse, C, cycles, twice_from, f, Z, R, T):
         h = levels[1][8]
         old, rz = rz, dot(r, h)
         beta = rz / old if k else 0.0
-        s = 1 / np.sqrt(rz)
-        Z[k] = s * h.reshape(h.size)
-        R[k] = s * r.reshape(r.size)
+        Z[k] = h.reshape(h.size) / np.sqrt(rz)
         T[k, k] = beta / alpha
         if k:
             T[k, k - 1] = T[k - 1, k] = -np.sqrt(beta) / alpha
@@ -223,6 +303,22 @@ def coarse_lanczos(levels, inverse, C, cycles, twice_from, f, Z, R, T):
         if dot(r, r) < 1e-20 * start:
             return k + 1
     return Z.shape[0]
+
+
+def slow_coarse(Z, T, count: int, product):
+    """The slowest patterns in the span of the collected directions Z, orthonormal in the energy. Returns V, A V and the values."""
+    values, S = np.linalg.eigh(T)
+    V = S[:, :count].T @ Z
+    return *orthonormal(V, np.stack([product(v) for v in V])), values[:count]
+
+
+def orthonormal(V, AV):
+    """The same span with V'A V = 1. Directions that are nearly copies of others are dropped."""
+    size = 1 / np.sqrt((V * AV).sum(1))
+    values, S = np.linalg.eigh(size[:, None] * (V @ AV.T) * size)
+    keep = values > 1e-6 * values[-1]
+    S = (S[:, keep] / np.sqrt(values[keep])).T * size
+    return S @ V, S @ AV
 
 
 def slowest(Z, R, T, count: int, product, old=None):
@@ -248,8 +344,9 @@ def slowest(Z, R, T, count: int, product, old=None):
 class Setup:
     """The conditioner of one matrix, and what is learned about it during the time steps."""
 
-    def __init__(self, p, options: Options, choose=None, patterns=None):
-        """choose is as in setup3.grids. patterns(levels, C) may return ready patterns of the second grid, as V and A V."""
+    def __init__(self, p, options: Options, choose=None, patterns=None, blocks=None):
+        """choose is as in setup3.grids. patterns(levels, C) may return ready patterns of the second grid, as V and A V.
+        blocks(C) may return ready local patterns, as in composite.local3."""
         begin = time.perf_counter()
         o = self.options = options
         kind = np.float32 if o.single else np.float64
@@ -259,12 +356,20 @@ class Setup:
         if patterns:
             V, AV = patterns(levels, C)
         elif o.coarse_patterns:
-            Z, R = np.zeros((2, o.dig, C[..., 0].size))
+            Z = np.zeros((o.dig, C[..., 0].size))
             T, f = np.zeros((o.dig, o.dig)), np.zeros(C.shape[:3])
             f[1:-1, 1:-1, 1:-1] = np.random.default_rng(0).standard_normal(tuple(n - 2 for n in f.shape))
-            count = coarse_lanczos(levels, inverse, C, o.cycles, o.twice_from, f, Z, R, T)
-            V, AV, _, self.values = slowest(Z[:count], R[:count], T[:count, :count], o.coarse_patterns, lambda v: coarse_product(C, v))
-        self.data = (levels, inverse, o.cycles, o.twice_from, o.fine, V.astype(kind), AV.astype(kind))
+            count = coarse_lanczos(levels, inverse, C, o.cycles, o.twice_from, f, Z, T)
+            V, AV, self.values = slow_coarse(Z[:count], T[:count, :count], o.coarse_patterns, lambda v: coarse_product(C, v))
+        B, corner, exact = np.zeros((0, 1, 1)), np.zeros((0, 8), np.int64), np.zeros((0, 0))
+        if blocks or o.local:
+            inner = C[1:-1, 1:-1, 1:-1]
+            B = blocks(C) if blocks else localise(V.reshape(-1, *C.shape[:3])[:, 1:-1, 1:-1, 1:-1], inner[..., 13], o.local)
+            V = AV = np.zeros((0, 1))
+            corner = nodes(len(inner) // 8)
+            exact = exact_inverse(assemble(C, B, corner, (corner.max() + 1) * B.shape[2] // 8))
+        local = B.astype(kind), corner, exact.astype(kind)
+        self.data = (levels, inverse, o.cycles, o.twice_from, o.fine, V.astype(kind), AV.astype(kind), o.inner, local)
         self.time = time.perf_counter() - begin
 
 
