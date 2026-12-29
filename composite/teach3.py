@@ -117,11 +117,12 @@ class Muon(torch.optim.Optimizer):
             for q in group["params"]:
                 v = self.state[q].setdefault("average", torch.zeros_like(q))
                 v.mul_(group["momentum"]).add_(q.grad)
-                g = (q.grad + group["momentum"] * v).flatten(1).double()
+                g = (q.grad + group["momentum"] * v).double()
+                g = g.reshape(-1)[q.place].view(6 * len(q), -1) if hasattr(q, "place") else g.flatten(1)  # The full layer.
                 size2, U = torch.linalg.eigh(g @ g.T)  # Layers have at least as many columns as rows.
                 nearest = (U * size2.clamp_min(1e-12 * size2[-1] + 1e-60).rsqrt()) @ (U.T @ g)
                 size = q.norm()
-                q.sub_(group["lr"] * nearest.view_as(q).to(q))
+                q.sub_(group["lr"] * nearest[:len(q)].reshape(q.shape).to(q))
                 if group["hold"]:
                     q.mul_(size / q.norm())
 
@@ -139,7 +140,7 @@ def train(args) -> None:
     torch.manual_seed(args.seed)
     rng = np.random.default_rng(args.seed)
     settings = dict(width=args.width, blocks=args.blocks, coarse_width=args.coarse_width, coarse_blocks=args.coarse_blocks, spread=args.spread,
-                    logs=args.logs, groups=args.groups, own=args.own, half=args.half, whole=args.whole)
+                    logs=args.logs, groups=args.groups, own=args.own, half=args.half, whole=args.whole, alike=args.alike)
     net = Designer(**settings)
     if args.start:
         net.load_state_dict(torch.load(args.start, weights_only=False)["state"])
@@ -220,6 +221,7 @@ def main() -> None:
     parser.add_argument("--own", type=int, default=0, help="networks for the coarse grids, one each, that also see the grid above")
     parser.add_argument("--half", action="store_true", help="layers in bfloat16")
     parser.add_argument("--whole", action="store_true", help="a summary of the entire grid guides every block")
+    parser.add_argument("--alike", action="store_true", help="the finest grid's network treats the three axes alike")
     parser.add_argument("--muon", type=float, default=0.0, help="step size of Muon for the middle layers, 0 for Adam everywhere")
     parser.add_argument("--hold", action="store_true", help="keep the size of the middle layers")
     args = parser.parse_args()

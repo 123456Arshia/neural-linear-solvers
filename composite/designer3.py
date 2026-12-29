@@ -11,6 +11,7 @@ one. Relaxations stay between 0 and 2, so CG always gets a symmetric positive de
 """
 from __future__ import annotations
 
+import itertools
 import math
 
 import numpy as np
@@ -113,10 +114,86 @@ def join(v):
     return v.reshape(-1, 2, 2, 2, m, m, m).permute(0, 4, 1, 5, 2, 6, 3).reshape(-1, 2 * m, 2 * m, 2 * m)
 
 
-class Residual(nn.Module):
-    def __init__(self, width: int, groups: int = 1):
+# The three axes of space are alike: if a material is turned so that its axes trade places, the best numbers turn with it.
+# TURNS lists the six ways to do that. Turn g moves the offset v to v[TURNS[g]].
+TURNS = np.array(list(itertools.permutations(range(3))))
+
+
+def turned(vectors, base: int, low: int = 0):
+    """For every turn, where it moves each of the vectors, as numbers in the given base. vectors is (count, 3)."""
+    return np.stack([(vectors[:, t] - low) @ np.array([base * base, base, 1]) for t in TURNS])
+
+
+def bits(cells):
+    return np.stack([cells >> 2, cells >> 1 & 1, cells & 1], -1)
+
+
+# BACK[g, h] is the turn that g has to follow to make h.
+BACK = np.array([[next(i for i, u in enumerate(TURNS) if (u[TURNS[g]] == h).all()) for h in TURNS] for g in range(6)])
+
+
+def fine_turns(logs: bool):
+    """Where each turn moves the inputs and the outputs of the finest grid, as (6, channels)."""
+    cells = turned(bits(np.arange(8)), 2)
+    ways = np.array([[0, 0, -1], [0, 0, 1], [0, -1, 0], [0, 1, 0], [-1, 0, 0], [1, 0, 0], [0, 0, 0]])  # The order of fine_inputs.
+    moved = turned(ways, 3, -1)
+    entry = np.argsort(turned(ways, 3, -1)[0])  # The first turn changes nothing.
+    ways = entry[np.searchsorted(moved[0][entry], moved)]
+    couplings = (cells[:, :, None] * 7 + ways[:, None]).reshape(6, -1)
+    number = {tuple(pair): i for i, pair in enumerate(PAIRS)}
+    pairs = np.array([[number[cells[g][c], cells[g][q]] for c, q in PAIRS] for g in range(6)])
+    inputs = [couplings, 56 + pairs] + [82 + couplings] * logs
+    return np.concatenate(inputs, 1), np.concatenate([cells, 8 + cells, 16 + pairs], 1)
+
+
+class Alike(nn.Module):
+    """A layer that treats the three axes alike. Its features come in six copies, one for each turn, and a turn of the material
+    only turns the copies and trades them. place says where every number of the full layer is found among the free ones."""
+
+    def __init__(self, inputs: int, width: int, size: int = 1, moves=None):
         super().__init__()
-        self.body = nn.Sequential(nn.ReLU(), nn.Conv3d(width, width, 3, padding=1, groups=groups), nn.ReLU(), nn.Conv3d(width, width, 1))
+        self.shape = 6 * width, inputs, size, size, size
+        self.weight = nn.Parameter(torch.empty(width, *self.shape[1:]))
+        self.bias = nn.Parameter(torch.zeros(width))
+        nn.init.kaiming_uniform_(self.weight, a=math.sqrt(5))
+        offsets = np.stack(np.unravel_index(np.arange(size**3), (size,) * 3), -1)
+        places = []
+        for g in range(6):  # The number for (g; h, offset) is the free number for (g^-1 h, g^-1 offset).
+            offset = np.argsort(turned(offsets, size)[g])
+            channel = (BACK[g][:, None] * (inputs // 6) + np.arange(inputs // 6)).ravel() if moves is None else np.argsort(moves[g])
+            free = np.arange(width)[:, None, None] * inputs * size**3 + channel[None, :, None] * size**3 + offset
+            places.append(free)
+        self.register_buffer("place", torch.from_numpy(np.stack(places).ravel()), persistent=False)
+        self.weight.place = self.place
+
+    def forward(self, x):
+        weight = self.weight.reshape(-1)[self.place].view(self.shape)
+        return nn.functional.conv3d(x, weight, self.bias.repeat(6), padding=self.shape[-1] // 2)
+
+
+class Answer(nn.Module):
+    """The last layer: from features in six copies to numbers that belong to cells and corners, which a turn moves along."""
+
+    def __init__(self, width: int, outputs: int, moves):
+        super().__init__()
+        self.weight, self.bias = nn.Parameter(torch.zeros(outputs, 6 * width, 1, 1, 1)), nn.Parameter(torch.zeros(outputs))
+        back = np.stack([np.argsort(m) for m in moves])
+        self.register_buffer("rows", torch.from_numpy(back), persistent=False)
+        self.register_buffer("columns", torch.from_numpy((BACK[:, :, None] * width + np.arange(width)).reshape(6, -1)), persistent=False)
+
+    def forward(self, x):
+        weight = sum(self.weight[r][:, c] for r, c in zip(self.rows, self.columns)) / 6
+        return nn.functional.conv3d(x, weight, self.bias[self.rows].mean(0))
+
+
+class Residual(nn.Module):
+    def __init__(self, width: int, groups: int = 1, alike: bool = False):
+        super().__init__()
+        if alike:
+            wide, mix = Alike(width, width // 6, 3), Alike(width, width // 6)
+        else:
+            wide, mix = nn.Conv3d(width, width, 3, padding=1, groups=groups), nn.Conv3d(width, width, 1)
+        self.body = nn.Sequential(nn.ReLU(), wide, nn.ReLU(), mix)
 
     def forward(self, x, guide=None):
         return x + self.body(x if guide is None else x * (1 + guide[0]) + guide[1])
@@ -133,20 +210,36 @@ class Constants(nn.Module):
         return self.values[None, :, None, None, None].expand(-1, -1, *x.shape[2:])
 
 
-def stack(inputs: int, width: int, blocks: int, outputs: int, groups: int = 1) -> nn.Module:
+def stack(inputs: int, width: int, blocks: int, outputs: int, groups: int = 1, turns=None) -> nn.Module:
+    """turns, from fine_turns, makes a network that treats the three axes alike."""
     if width == 0:
         return Constants(outputs)
-    net = nn.Sequential(nn.Conv3d(inputs, width, 1), *[Residual(width, groups) for _ in range(blocks)], nn.ReLU(), nn.Conv3d(width, outputs, 1))
+    first = nn.Conv3d(inputs, width, 1) if turns is None else Alike(inputs, width // 6, moves=turns[0])
+    last = nn.Conv3d(width, outputs, 1) if turns is None else Answer(width // 6, outputs, turns[1])
+    net = nn.Sequential(first, *[Residual(width, groups, turns is not None) for _ in range(blocks)], nn.ReLU(), last)
     nn.init.zeros_(net[-1].weight)
     nn.init.zeros_(net[-1].bias)
     return net
 
 
-def guide(width: int, blocks: int) -> nn.Module:
-    net = nn.Sequential(nn.Linear(3 * width, width), nn.ReLU(), nn.Linear(width, 2 * width * blocks))
-    nn.init.zeros_(net[-1].weight)
-    nn.init.zeros_(net[-1].bias)
-    return net
+class Guide(nn.Module):
+    """From a summary of the features on the whole grid to a scale and a shift of every feature in every block."""
+
+    def __init__(self, width: int, blocks: int, alike: bool = False):
+        super().__init__()
+        self.shape = blocks, 2, (6 if alike else 1), width // (6 if alike else 1)
+        inputs, hidden, outputs = 3 * width, width, 2 * width * blocks
+        layer = (lambda a, b: Alike(a, b // 6)) if alike else (lambda a, b: nn.Conv3d(a, b, 1))
+        self.net = nn.Sequential(layer(inputs, hidden), nn.ReLU(), layer(hidden, outputs))
+        nn.init.zeros_(self.net[-1].weight)
+        nn.init.zeros_(self.net[-1].bias)
+
+    def forward(self, x):
+        blocks, _, copies, width = self.shape
+        with torch.autocast("cpu", enabled=False):
+            found = torch.stack([x.mean((2, 3, 4)), x.amax((2, 3, 4)), x.amin((2, 3, 4))], 1).float().view(3, copies, width)
+            out = self.net(found.transpose(0, 1).reshape(1, -1, 1, 1, 1))
+        return out.view(copies, blocks, 2, width).permute(1, 2, 0, 3).reshape(blocks, 2, 1, -1, 1, 1, 1).to(x.dtype)
 
 
 class Designer(nn.Module):
@@ -156,16 +249,17 @@ class Designer(nn.Module):
         own gives each of the first own coarse grids a network of its own, and passes down what was learned about the grid above:
         a cell of a coarse grid is a block of the grid above. The later grids share the last of these networks.
         whole lets a summary of the entire grid scale and shift the features of every block.
+        alike makes the network of the finest grid treat the three axes alike. Its width must be a multiple of six.
         half computes the layers in bfloat16, which processors with matrix units (AMX) do several times faster."""
 
     def __init__(self, width: int = 32, blocks: int = 3, coarse_width: int | None = 32, coarse_blocks: int = 2,
                  spread: bool = False, logs: bool = False, groups: int = 1, own: int = 0,
-                 half: bool = False, whole: bool = False):
+                 half: bool = False, whole: bool = False, alike: bool = False):
         super().__init__()
         self.settings = dict(width=width, blocks=blocks, coarse_width=coarse_width, coarse_blocks=coarse_blocks, spread=spread,
-                             logs=logs, groups=groups, own=own, half=half, whole=whole)
+                             logs=logs, groups=groups, own=own, half=half, whole=whole, alike=alike)
         more = [8 * 7, 8 * 27] if logs else [8 * spread] * 2
-        self.fine = stack(FINE_INPUTS + more[0], width, blocks, 16 + len(PAIRS), groups)
+        self.fine = stack(FINE_INPUTS + more[0], width, blocks, 16 + len(PAIRS), groups, fine_turns(logs) if alike else None)
         self.coarse, self.above = None, None
         coarse = lambda: stack(COARSE_INPUTS + more[1], coarse_width, coarse_blocks, 8 + len(PAIRS), 1 if own else groups)
         if own:
@@ -174,7 +268,7 @@ class Designer(nn.Module):
         elif coarse_width is not None:
             self.coarse = coarse()
         if whole:
-            self.guide = nn.ModuleList([guide(width, blocks)] + [guide(coarse_width, coarse_blocks) for _ in range(max(own, 1))])
+            self.guide = nn.ModuleList([Guide(width, blocks, alike)] + [Guide(coarse_width, coarse_blocks) for _ in range(max(own, 1))])
         if half:
             self.to(memory_format=torch.channels_last_3d)
         first = torch.tensor([bin(cell).count("1") % 2 == 0 for cell in range(8)])  # The colour that is smoothed first.
@@ -197,11 +291,7 @@ class Designer(nn.Module):
         x = net[0](x)
         if own and k:
             x = x + self.down[here - 1](self.above)
-        guides = [None] * (len(net) - 3)
-        if whole:
-            with torch.autocast("cpu", enabled=False):
-                found = torch.cat([x.mean((2, 3, 4)), x.amax((2, 3, 4)), x.amin((2, 3, 4))], 1).float()
-                guides = self.guide[here](found).view(len(guides), 2, 1, -1, 1, 1, 1).to(x.dtype)
+        guides = self.guide[here](x) if whole else [None] * (len(net) - 3)
         for block, by in zip(net[1:-2], guides):
             x = block(x, by)
         self.above = net[-2](x)

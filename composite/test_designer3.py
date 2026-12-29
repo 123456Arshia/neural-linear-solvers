@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 import torch
 
-from composite.designer3 import PAIRS, SWING, Designer, Hands, design
+from composite.designer3 import PAIRS, SWING, TURNS, Designer, Hands, design, fine_turns
 from composite.gradient3 import INNER, Gradient
 from composite.problems3 import make, moving_spot
 from composite.rollout3 import Matrix, fall, starts
@@ -19,10 +19,10 @@ def problem():
 
 def random_net(**form):
     torch.manual_seed(0)
-    net = Designer(width=8, blocks=1, coarse_width=8, **(form or dict(spread=True)))
+    net = Designer(**(dict(width=8, blocks=1, coarse_width=8) | (form or dict(spread=True))))
     for part in (net.fine, *(net.coarse if net.settings["own"] else [net.coarse])):
         torch.nn.init.normal_(part[-1].weight, std=0.3)
-    for part in net.guide if net.settings["whole"] else []:
+    for part in [g.net for g in net.guide] if net.settings["whole"] else []:
         torch.nn.init.normal_(part[-1].weight, std=0.1)
     return net
 
@@ -61,7 +61,7 @@ def test_training_sees_the_same_solver(problem):
     assert np.allclose(run.apply(start[0]), out, rtol=1e-4, atol=1e-6 * np.abs(out).max())
 
 
-@pytest.mark.parametrize("form", (dict(spread=True), dict(logs=True, own=1, whole=True)))
+@pytest.mark.parametrize("form", (dict(spread=True), dict(logs=True, own=1, whole=True, width=12, alike=True)))
 def test_the_gradient_reaches_the_network(problem, form):
     """Relaxations do not change the coarse matrices, so their gradient is exact and can be compared with differences."""
     net, spots = random_net(**form), moving_spot("train", 5, 4, N)
@@ -95,3 +95,16 @@ def test_muon_moves_every_direction_of_a_layer_by_the_same_amount():
     Muon([layer], lr=0.1).step()
     move = (before - layer.detach()).flatten(1)
     assert np.allclose((move @ move.T).numpy(), 0.01 * np.eye(4), atol=1e-5) and float((move * slope.flatten(1)).sum()) > 0
+
+
+def test_turning_the_material_turns_the_answers():
+    net = random_net(width=12, logs=True, own=1, whole=True, alike=True)
+    inputs, outputs = fine_turns(True)
+    rng = np.random.default_rng(0)
+    x, W = torch.from_numpy(rng.uniform(0, 1, (82, 6, 6, 6))).float(), torch.from_numpy(rng.uniform(0, 1, (26, 6, 6, 6))).float()
+    relax, new = net(0, x, W)
+    for g, t in enumerate(TURNS):
+        order, pairs = np.argsort(inputs[g][:82]), np.argsort(outputs[g][16:] - 16)
+        turn = lambda v: v.permute(0, *(1 + t).tolist())
+        r, n = net(0, turn(x)[order], turn(W)[pairs])
+        assert torch.allclose(r, turn(relax), atol=1e-5) and torch.allclose(n, turn(new)[pairs], atol=1e-5)
