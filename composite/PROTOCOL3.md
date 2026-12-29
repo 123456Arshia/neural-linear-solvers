@@ -88,7 +88,21 @@ The times of this run are unreliable. The same simulation took up to 1.6 times a
 
 **The trial did not confirm it.** Before: 0.807. After 400 updates: 0.810 with solves from the first 25 steps, 0.818 with solves from all 100. So the choice of training solves is not what holds design 2 back.
 
-**The room was overestimated.** The 26% on problem A came from 30 time steps, and the table above carried it over to 100 steps without checking. Over all 100 steps the same fitted numbers save 17.3% of the iterations (geometric mean of 10 layouts): 26.5% in the first 30 steps and 12.3% in the last 70. Design 2 saves 14.2% on the same ten layouts, and 13.3% in the last 70 steps, more than the fits do there. The fits had only seen the first 25 steps, so they are repeated with solves from the whole simulation. Design 3 waits for that result, because the rule for "no" depends on the room: below 15% of total time on every problem.
+**The room was overestimated.** The 26% on problem A came from 30 time steps, and the table above carried it over to 100 steps without checking. Over all 100 steps the same fitted numbers save 17.3% of the iterations (geometric mean of 10 layouts): 26.5% in the first 30 steps and 12.3% in the last 70. Design 2 saves 14.2% on the same ten layouts, and 13.3% in the last 70 steps, more than the fits do there. The fits had only seen the first 25 steps, so they are repeated with solves from the whole simulation. Design 3 waited for that result, because the rule for "no" depends on the room: below 15% of total time on every problem.
+
+**The new fits** save 17.1% over all 100 steps, 22.8% in the first 30 and 14.0% in the last 70. Taking for every layout the best of the two fits and the three networks tried so far saves 19.4%. The network's running time then takes about 3.5 points, so the room in total time on problem A is about 15%, not 22%. A fit is only the best that was found, not a proven limit, so this cannot settle the question. Problems B and C rest on the same 30-step estimate and are not better than reported.
+
+### Design 3, the last one, in full
+
+*Written before its training.* It is judged by the same rule on the same 20 layouts. Differences from design 2:
+
+- The networks of all grids treat the three axes alike, not only that of the finest grid.
+- The training solves and the watching solves come from the whole simulation. The trial showed no gain from this, but it is the distribution that counts.
+- 12000 updates of 16 cubes instead of 8000, then 600 updates of 4 full-size layouts as before.
+
+Everything else is as in design 2: widths, layers, optimiser, steps, choice of the best network on `val` 100 to 111. Random start 0 first.
+
+**Judging:** `val` 140 to 159, 100 steps, medians of iterations and of total time. The machine is shared and was noisy in the last run, so every method gets 5 repeats instead of 3 and the fastest counts, for the baseline and the network alike. Work outside the conditioner that both methods share has been made leaner, also for both. If design 3 reaches 10% on both medians, random starts 1 and 2 are trained and the test is opened. If it misses either, the answer is no, by the rule approved at the start.
 
 ### The test
 
