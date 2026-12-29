@@ -29,11 +29,6 @@ FINE_INPUTS, COARSE_INPUTS = 8 * 7 + len(PAIRS), 8 * 27 + len(PAIRS)
 
 
 @jit
-def root(v):
-    return np.sqrt(np.sqrt(v)) if v > 0 else -np.sqrt(np.sqrt(-v))
-
-
-@jit
 def two_roots(row, target):
     for c in range(len(target)):
         target[c] = np.sqrt(np.sqrt(np.abs(row[c]))) * np.sign(row[c])
@@ -69,19 +64,24 @@ def fine_inputs(d, x, y, z, mass, W, pairs, out):
 @jit
 def coarse_inputs(C, mass, W, pairs, out):
     m = (mass.shape[0] - 2) // 2
+    rows = np.zeros((27, m), np.float32)
     for a in range(m):
         for b in range(m):
-            for c in range(m):
-                e = 0
-                for cell in range(8):
-                    i, j, k = 2 * a + 1 + (cell >> 2), 2 * b + 1 + (cell >> 1 & 1), 2 * c + 1 + (cell & 1)
-                    s = 1 / C[i, j, k, 13]
+            for cell in range(8):
+                i, j, h = 2 * a + 1 + (cell >> 2), 2 * b + 1 + (cell >> 1 & 1), 1 + (cell & 1)
+                for c in range(m):
+                    line, s = C[i, j, 2 * c + h], 1 / C[i, j, 2 * c + h, 13]
                     for t in range(27):
-                        out[e + t, a, b, c] = root(s * (mass[i, j, k] if t == 13 else C[i, j, k, t]))
-                    e += 27
-                for p in range(len(pairs)):
-                    cell, q = pairs[p]
-                    out[e + p, a, b, c] = root(W[2 * a + 1 + (cell >> 2), 2 * b + 1 + (cell >> 1 & 1), 2 * c + 1 + (cell & 1), q])
+                        rows[t, c] = s * line[t]
+                    rows[13, c] = s * mass[i, j, 2 * c + h]
+                for t in range(27):
+                    two_roots(rows[t], out[27 * cell + t, a, b])
+            for p in range(len(pairs)):
+                cell, q = pairs[p]
+                i, j, h = 2 * a + 1 + (cell >> 2), 2 * b + 1 + (cell >> 1 & 1), 1 + (cell & 1)
+                for c in range(m):
+                    rows[0, c] = W[i, j, 2 * c + h, q]
+                two_roots(rows[0], out[216 + p, a, b])
 
 
 @jit
@@ -202,7 +202,7 @@ class Residual(nn.Module):
         self.body = nn.Sequential(nn.ReLU(), wide, nn.ReLU(), mix)
 
     def forward(self, x, guide=None):
-        return x + self.body(x if guide is None else x * (1 + guide[0]) + guide[1])
+        return x + self.body(x if guide is None else torch.addcmul(guide[1], x, 1 + guide[0]))
 
 
 class Constants(nn.Module):
@@ -243,7 +243,8 @@ class Guide(nn.Module):
     def forward(self, x):
         blocks, _, copies, width = self.shape
         with torch.autocast("cpu", enabled=False):
-            found = torch.stack([x.mean((2, 3, 4)), x.amax((2, 3, 4)), x.amin((2, 3, 4))], 1).float().view(3, copies, width)
+            flat = x.permute(0, 2, 3, 4, 1).reshape(-1, x.shape[1]).float()  # Much faster than to reduce x itself.
+            found = torch.stack([flat.mean(0), flat.amax(0), flat.amin(0)]).to(x.dtype).float().view(3, copies, width)
             out = self.net(found.transpose(0, 1).reshape(1, -1, 1, 1, 1))
         return out.view(copies, blocks, 2, width).permute(1, 2, 0, 3).reshape(blocks, 2, 1, -1, 1, 1, 1).to(x.dtype)
 
@@ -288,8 +289,9 @@ class Designer(nn.Module):
         if not self.settings["half"]:
             return self.layers(k, x)
         with torch.autocast("cpu", dtype=torch.bfloat16):
-            x = x.to(torch.bfloat16).to(memory_format=torch.channels_last_3d)  # One after the other is much faster.
-            return self.layers(k, x).float().contiguous()
+            count, shape = x.shape[1], x.shape[2:]  # The channels go last. Done with a flat matrix, this is much faster.
+            x = x[0].reshape(count, -1).to(torch.bfloat16).t().contiguous().view(1, *shape, count).permute(0, 4, 1, 2, 3)
+            return self.layers(k, x).contiguous().float()
 
     def layers(self, k: int, x):
         own, whole = self.settings["own"], self.settings["whole"]
