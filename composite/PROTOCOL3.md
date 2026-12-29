@@ -1,5 +1,36 @@
 # Protocol for the 3D network
 
+**Version 2, 2026-12-29, replaces version 1 below.** Checks without training (`results/three/plan-checks.md`) showed that the baseline of version 1, and the one of the 2D study, lacked standard tricks. Reusing earlier solutions alone removes about two thirds of the CG iterations on the old test, because its sources swing smoothly and the last solutions predict the next one. No network trained under version 1 is judged.
+
+## Version 2
+
+Written before any result on the new problems. The label *Arshia* identifies settings specified in the brief. All other settings are experimental defaults.
+
+**Question.** Is there a heat flow problem in 3D composites where a network that sets up the multigrid conditioner saves total time over CG with the strongest standard methods?
+
+**Problems.** 64 × 64 × 64 cells, jumps of 10² to 10⁶, fixed matrix per simulation, held side temperatures, and a hot spot that moves through the material at constant speed (0.01 to 0.1 of the side per step, width 0.04 to 0.08) and turns back at the sides. True relative residual 10⁻⁸, one CPU thread, float64 solution.
+
+| Problem | Materials | Steps per material |
+|:--|:--|--:|
+| A | the five patterns of `problems3.py` | 100 |
+| B | conducting fibres only, jumps of 10⁴ to 10⁶, large time steps | 100 |
+| C | the materials of A and of B | 3 and 10 |
+
+**Baseline.** Box multigrid CG, tuned on training layouts for each problem over: smoothing passes on the finest grid, relaxation, cycle, float32 or float64 conditioner, projection on earlier corrections, slow patterns of the second grid found during set-up, and slow patterns learned from the first solves. The lowest geometric mean of the total time wins. hypre PFMG and BoomerAMG are timed as outside references. If one of them is faster, it becomes the baseline.
+
+**Room for a network.** A perfect network is imitated without training: its outputs are tuned for each material separately, or computed exactly. Only the running time of a small network is charged. Room is the total time that this saves over the baseline, as a geometric mean over at least 10 layouts.
+
+**What counts as enough.** *(approved by Arshia on 2026-12-29)*
+
+- **Yes:** on new test layouts, median iterations and median total time are both at least 10% below the baseline, every solve converges, and at least three networks with different random starts agree.
+- **No:** the room is below 15% of total time on every problem, or three designs were trained on the problem with the most room and none reached 10% on validation layouts.
+
+At most three designs are trained. The test layouts are opened once. Every trained network is reported.
+
+---
+
+# Version 1
+
 Written before the long training, so before any 3D result exists that could shape the rules. Settings marked *chosen* were left open in the brief and fixed before the run.
 
 **Question.** On 100-step simulations of 64 × 64 × 64 composites, does CG with a learned box multigrid need less total time than CG with the best standard conditioner?
