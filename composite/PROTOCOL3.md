@@ -60,6 +60,8 @@ At most three designs are trained. The test layouts are opened once. Every train
 
 **Design 2** keeps the form of the answers and changes how the network sees and learns. Its exact form is picked in short trial trainings (at most 400 updates each) that all see the same materials in the same order. They are compared on the watching layouts `val` 100 to 111 only. The deciding layouts are not used for this. The trials vary: inputs on a log scale, a wider network of the same cost, and the optimiser. Every trial is listed in `results/three/tuning.md`, whether it helped or not. One full training of the picked form then counts as design 2.
 
+**Picked after eight trials:** width 64 in 4 groups, 3 layers for the finest grid and 2 for the coarser ones, inputs on a log scale, Muon with step 0.02 for the middle layers and Adam with 2e-3 for the rest. Full training: 5000 updates of 4 layouts each, random start 0. It is judged on `val` 140 to 159 exactly like design 1. If it reaches 10% there on both median iterations and median total time, two more networks with random starts 1 and 2 are trained the same way before the test.
+
 ---
 
 # Version 1

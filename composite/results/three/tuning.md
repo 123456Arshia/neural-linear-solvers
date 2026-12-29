@@ -182,3 +182,31 @@ Mixed, 10 layouts
 | swing, follow 0.02 | 103 | 11.2 | 0.84 | 0.86 | 1.15 | 1.02 | 0.89 |
 | swing, follow 0.02, relax 1.1 | 99 | 10.9 | 0.84 | 0.87 | 1.10 | 0.98 | 0.87 |
 | swing, relax 1.1 | 58 | 7.8 | 0.94 | 0.95 | 0.90 | 0.88 | 0.84 |
+
+## Trial trainings for design 2, first round
+
+300 updates of 4 training materials, the same materials in the same order for every trial. Ratio of CG steps (with fractions) to the tuned standard method on the watching layouts `val` 100 to 111, after the last update. Design 1's full training needed about 800 updates for 0.92.
+
+| Trial | Ratio | On 24 layouts, `val` 100 to 123 |
+|:--|--:|--:|
+| Design 1's form (width 32, 3 layers, fourth-root inputs, Adam) | 0.949 | 0.928 |
+| + inputs on a log scale | 0.943 | 0.926 |
+| + log scale, width 64 in 4 groups (about the same running time) | 0.934 | 0.918 |
+| + log scale, optimiser Muon (step 0.02) for the middle layers | 0.921 | 0.906 |
+
+Second round, all with inputs on a log scale and Muon for the middle layers:
+
+| Trial | Ratio |
+|:--|--:|
+| Width 64 in 4 groups, Muon step 0.02 | 0.915 |
+| Width 64 in 4 groups, deeper (5 and 3 layers), Muon step 0.02 | 0.922 |
+| Width 32, Muon step 0.02, Adam step 5e-3 for the first and last layers | 0.927 |
+| Width 32, Muon step 0.05 | 0.953 |
+
+## The standard method once more
+
+While design 1 was studied, some layouts looked as if they needed more work on the second grid. So the choice of the baseline was checked again on 40 training layouts (`train` 20000 to 20039, 30 steps): the W-cycle from grid 2 takes 14% fewer iterations, but an iteration costs about 16% more. Timed alone on 16 of these layouts, 40 steps, the ratio of total time is 1.005 (95% interval 0.937 to 1.063). The baseline stays the V-cycle that becomes a W-cycle from grid 3.
+
+An oracle that knows the fastest of three standard cycles for every layout (V, W, grids that follow the material) would save 5% of the total time as a geometric mean and 2.5% of the median. The final test runs all three, so that this can be reported.
+
+Numbers fitted to single layouts with the W-cycle from grid 2 take 97, 112, 84 and 78 iterations (layouts 6000, 6001, 6002, 6004), against 98, 142, 91 and 90 with the baseline's cycle. After the 16% higher cost that is no gain, so the network also keeps the baseline's cycle.
