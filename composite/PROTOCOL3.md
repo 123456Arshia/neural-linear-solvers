@@ -70,6 +70,8 @@ At most three designs are trained. The test layouts are opened once. Every train
 
 **Sixth round of trials.** It compares layers that keep their size with layers that may grow, and networks that treat the three axes of space alike with networks that do not. If a material is turned so that its axes trade places, the best numbers of the finest grid turn with it. A network with this property built in learns from every material as if it had seen all six turned versions.
 
+**Design 2 in full, written before its training.** Width 96 with 4 layers for the finest grid, which treats the three axes alike. Own networks of width 96 with 3 layers for the second and the third grid, the third one also for the fourth grid. A summary of the grid guides every block. Inputs on a log scale, bfloat16. Muon with step 0.02 and layers that keep their size, Adam with 2e-3 for the rest. First 8000 updates of 16 cubes with 32 cells per side, then 600 updates of 4 full-size layouts with a tenth of the steps, starting from the best network of the first part. "Best" is always the lowest watching ratio on `val` 100 to 111. Random start 0 is judged on `val` 140 to 159 like design 1.
+
 ---
 
 # Version 1

@@ -259,3 +259,5 @@ Sixth round: 12000 cubes (2000 whole layouts of 32 cells per side and 10000 wind
 |:--|--:|--:|--:|--:|--:|--:|--:|--:|
 | As in the fifth round (stopped after 500) | 0.923 | 0.930 | 0.901 | 0.916 | | | | |
 | Middle layers keep their size | 0.924 | 0.927 | 0.907 | 0.898 | 0.876 | 0.881 | 0.870 | 0.870 |
+| The same, and the finest grid's network treats the three axes alike | 0.901 | 0.904 | 0.883 | 0.883 | 0.852 | 0.857 | 0.840 | 0.841 |
+| The same, and so do the networks of the coarser grids (cut off after 500 by an interruption) | 0.896 | 0.895 | 0.885 | 0.881 | | | | |
