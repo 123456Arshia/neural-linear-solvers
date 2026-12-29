@@ -141,19 +141,25 @@ def stack(inputs: int, width: int, blocks: int, outputs: int) -> nn.Module:
 
 
 class Designer(nn.Module):
-    """A width of 0 gives constants instead of a network. coarse_width None leaves the coarse grids standard."""
+    """A width of 0 gives constants instead of a network. coarse_width None leaves the coarse grids standard.
+        spread adds inputs on a log scale: how far heat spreads from each cell in one time step."""
 
-    def __init__(self, width: int = 32, blocks: int = 3, coarse_width: int | None = 32, coarse_blocks: int = 2):
+    def __init__(self, width: int = 32, blocks: int = 3, coarse_width: int | None = 32, coarse_blocks: int = 2,
+                 spread: bool = False):
         super().__init__()
-        self.settings = dict(width=width, blocks=blocks, coarse_width=coarse_width, coarse_blocks=coarse_blocks)
-        self.fine = stack(FINE_INPUTS, width, blocks, 16 + len(PAIRS))
-        self.coarse = stack(COARSE_INPUTS, coarse_width, coarse_blocks, 8 + len(PAIRS)) if coarse_width is not None else None
+        self.settings = dict(width=width, blocks=blocks, coarse_width=coarse_width, coarse_blocks=coarse_blocks, spread=spread)
+        extra = 8 * spread
+        self.fine = stack(FINE_INPUTS + extra, width, blocks, 16 + len(PAIRS))
+        self.coarse = stack(COARSE_INPUTS + extra, coarse_width, coarse_blocks, 8 + len(PAIRS)) if coarse_width is not None else None
         first = torch.tensor([bin(cell).count("1") % 2 == 0 for cell in range(8)])  # The colour that is smoothed first.
         base = [torch.where(first, SWING[2 * k], SWING[2 * k + 1]) for k in range(2)]
         self.register_buffer("base", torch.cat([torch.log(s / (2 - s)) for s in base])[:, None, None, None])
 
     def forward(self, k: int, inputs, W):
         """inputs and standard weights of one grid, as (channels, m, m, m). Returns relaxations of the cells and new weights."""
+        if self.settings["spread"]:  # The heat capacity of a cell over its diagonal was sent as a fourth root.
+            own = inputs[13:8 * 27:27] if k else inputs[6:8 * 7:7]
+            inputs = torch.cat([inputs, -1.2 * torch.log10(own.clamp_min(1e-3))])
         raw = (self.coarse if k else self.fine)(inputs[None])[0]
         count = 8 if k else 16
         relax = 2 * torch.sigmoid(raw[:count] if k else raw[:count] + self.base)

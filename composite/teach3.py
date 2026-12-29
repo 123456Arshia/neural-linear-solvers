@@ -96,7 +96,7 @@ def train(args) -> None:
     args.output.mkdir(parents=True, exist_ok=True)
     torch.manual_seed(args.seed)
     rng = np.random.default_rng(args.seed)
-    settings = dict(width=args.width, blocks=args.blocks, coarse_width=args.coarse_width, coarse_blocks=args.coarse_blocks)
+    settings = dict(width=args.width, blocks=args.blocks, coarse_width=args.coarse_width, coarse_blocks=args.coarse_blocks, spread=args.spread)
     net = Designer(**settings)
     optimiser = torch.optim.Adam(net.parameters(), lr=args.rate)
     shape = lambda u: min(1, (u + 1) / 50) * 0.5 * (1 + math.cos(math.pi * u / args.updates))
@@ -158,6 +158,7 @@ def main() -> None:
     parser.add_argument("--blocks", type=int, default=3)
     parser.add_argument("--coarse-width", type=int, default=32)
     parser.add_argument("--coarse-blocks", type=int, default=2)
+    parser.add_argument("--spread", action="store_true")
     args = parser.parse_args()
     if args.what == "train":
         return train(args)

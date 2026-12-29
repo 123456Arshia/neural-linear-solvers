@@ -18,7 +18,7 @@ def problem():
 
 def random_net():
     torch.manual_seed(0)
-    net = Designer(width=8, blocks=1, coarse_width=8)
+    net = Designer(width=8, blocks=1, coarse_width=8, spread=True)
     for part in (net.fine, net.coarse):
         torch.nn.init.normal_(part[-1].weight, std=0.3)
     return net
