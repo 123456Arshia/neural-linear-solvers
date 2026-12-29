@@ -72,6 +72,19 @@ At most three designs are trained. The test layouts are opened once. Every train
 
 **Design 2 in full, written before its training.** Width 96 with 4 layers for the finest grid, which treats the three axes alike. Own networks of width 96 with 3 layers for the second and the third grid, the third one also for the fourth grid. A summary of the grid guides every block. Inputs on a log scale, bfloat16. Muon with step 0.02 and layers that keep their size, Adam with 2e-3 for the rest. First 8000 updates of 16 cubes with 32 cells per side, then 600 updates of 4 full-size layouts with a tenth of the steps, starting from the best network of the first part. "Best" is always the lowest watching ratio on `val` 100 to 111. Random start 0 is judged on `val` 140 to 159 like design 1.
 
+### The test
+
+*Written on 2026-12-29, while the first network of design 2 was in training and before it was judged.*
+
+The test runs once, only for a design that reaches 10% on the deciding layouts, and with three networks that differ only in their random start. All three are reported.
+
+- **Main test:** `test` layouts 0 to 59, 64 cells per side, 100 steps. On `val` 140 to 159 the logarithm of the time ratio of design 1 had a standard deviation of about 0.06 between layouts, so 60 layouts give a 95% interval of about ±1.5 points for the geometric mean.
+- **Other materials:** 30 layouts of the pattern "mesh" (split `pattern`, 0 to 29), which no network has seen.
+- **Larger size:** 10 layouts with 128 cells per side (split `size`, 0 to 9), 100 steps.
+- **Timing:** alone on the machine, one CPU thread, methods take turns, fastest of 3 repeats (1 repeat at 128). The network's running time is part of its set-up. The main test is also timed with the matrix units of the processor switched off for the network.
+- **Standard methods in the same run:** the baseline, the W-cycle, and the grids that follow the material. For the last two the oracle is reported as well: the fastest standard method for every layout, chosen with hindsight.
+- **Yes** means that for each of the three networks the median number of iterations and the median total time are at least 10% below the baseline in the main test, and every solve converged. The other two sets do not decide. They show how far the result carries.
+
 ---
 
 # Version 1
