@@ -1,0 +1,90 @@
+import numpy as np
+import pytest
+from scipy.sparse.linalg import spsolve
+
+from composite.kernels3 import box_apply, box_setup
+from composite.problems3 import INNER, make, moving_spot
+from composite.setup3 import grids
+from composite.solver3 import Options, Setup, condition, simulate
+
+N, STEPS = 16, 12
+EVERY = [Options(), Options(fine=1, single=False), Options(fine=3, relax=1.1), Options(history=4), Options(coarse_patterns=6, dig=12),
+         Options(patterns=6), Options(history=3, coarse_patterns=6, dig=12, patterns=6, learn=3), Options(cycles=1), Options(twice_from=1)]
+
+
+@pytest.fixture(scope="module", params=["mixed", "fibres"])
+def problem(request):
+    return make("train", 11, N, family=request.param)
+
+
+@pytest.mark.parametrize("options", EVERY)
+def test_every_variant_gives_the_direct_solution(problem, options):
+    p, spots = problem, moving_spot("train", 11, STEPS, N)
+    A, u = p.matrix().tocsc(), p.start[INNER].ravel()
+    for e in spots:
+        u = spsolve(A, u + p.loads[0][INNER].ravel() + np.einsum("i,j,k->ijk", *e).ravel())
+    record = simulate(p, Setup(p, options), spots, STEPS)
+    assert record.residuals.max() <= 1e-8
+    assert np.abs(record.last[INNER].ravel() - u).max() < 1e-4 * np.abs(u).max()
+
+
+@pytest.mark.parametrize("options", EVERY)
+def test_the_conditioner_is_symmetric_and_positive(problem, options):
+    p, rng = problem, np.random.default_rng(0)
+    data = Setup(p, Options(**{**options.__dict__, "single": False})).data
+    a, b, Ma, Mb = (np.zeros_like(p.d) for _ in range(4))
+    a[INNER], b[INNER] = rng.standard_normal((2, N, N, N))
+    condition(data, a, Ma), condition(data, b, Mb)
+    assert np.isclose((a * Mb).sum(), (b * Ma).sum(), rtol=1e-8)
+    assert (a * Ma).sum() > 0 and (b * Mb).sum() > 0
+
+
+def test_one_pass_is_the_old_box_multigrid(problem):
+    p = problem
+    r, new, old = (np.zeros_like(p.d) for _ in range(3))
+    r[INNER] = np.random.default_rng(1).standard_normal((N, N, N))
+    condition(Setup(p, Options(fine=1, single=False)).data, r, new)
+    box_apply(box_setup(p.d, p.x, p.y, p.z, cycles=2, twice_from=2), r, old)
+    assert np.allclose(new, old, rtol=1e-10, atol=1e-12 * np.abs(old).max())
+
+
+def test_coarse_patterns_are_solved_exactly(problem):
+    from composite.solver3 import coarse_product, coarse_solve
+    data = Setup(problem, Options(coarse_patterns=5, dig=12, single=False)).data
+    levels, inverse, cycles, twice_from, _, V, AV = data
+    assert np.allclose(V @ AV.T, np.eye(5), atol=1e-8)
+    f = coarse_product(levels[1][4], V[2]).reshape(levels[1][7].shape)
+    levels[1][7][:] = f
+    coarse_solve(levels, inverse, cycles, twice_from, V, AV)
+    assert np.allclose(levels[1][8].ravel(), V[2], atol=1e-8 * np.abs(V[2]).max())
+
+
+def test_the_fast_setup_gives_the_same_grids(problem):
+    p, seen = problem, []
+
+    def choose(k, C, mass, loss, W):
+        seen.append(k)
+        W *= 0.9
+        return np.full(tuple(n - 2 for n in mass.shape), 1.1)
+    for change in (None, choose):
+        a, inverse, second = grids(p.d, p.x, p.y, p.z, 1.05, change)
+        b, old_inverse, *_ = box_setup(p.d, p.x, p.y, p.z, 1.05, choose=change)
+        assert len(a) == len(b) and np.allclose(inverse, old_inverse, rtol=1e-8, atol=1e-10 * np.abs(inverse).max())
+        for u, v in zip(a, b):
+            for q in range(7):
+                inner = (slice(1, -1),) * 3 if u[q].shape[0] > 1 else ()
+                assert np.allclose(u[q][inner], v[q][inner], rtol=1e-9, atol=1e-10 * np.abs(v[q]).max(initial=0.0))
+        assert np.array_equal(second, a[1][4])
+    assert seen == [0, 1, 0, 1]
+
+
+def test_the_spot_stays_inside_and_moves():
+    e = moving_spot("train", 3, 200, 32)
+    place = e.argmax(2) / 32
+    assert place.min() >= 0 and place.max() < 1 and np.ptp(place, axis=0).max() > 0.2
+    assert np.array_equal(e[:50], moving_spot("train", 3, 50, 32))
+
+
+def test_the_fibre_family_does_not_change_the_old_layouts():
+    old, new = make("train", 6, N), make("train", 6, N, family="fibres")
+    assert new.pattern == "fibres" and new.contrast >= 1e4 and not np.array_equal(old.k, new.k)
