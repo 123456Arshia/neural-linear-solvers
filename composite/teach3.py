@@ -69,22 +69,24 @@ def network(settings, state):
 
 
 def slope(job):
-    """The loss and its gradient for one material and two of its solves."""
-    settings, state, path, picks = job
-    net = network(settings, state)
+    """The losses of some materials, with two solves of each, and the sum of their gradients."""
+    settings, state, materials = job
+    net, losses = network(settings, state), []
     net.zero_grad()
-    p, found = load(path)
-    hands, matrix, total = Hands(net, learn=True), Matrix(p), 0.0
-    run = Gradient(p, hands.passes, hands.choose)
-    for i in picks:
-        start = found[i]
-        steps = min(max(start[2] - 1, 3), 9)
-        v = fall(run, matrix, start, steps)
-        loss = -torch.log((v[0] - v[-2:].mean()) / (steps - 0.5)) / len(picks)  # The mean fall per CG step, on a log scale.
-        loss.backward()
-        total += loss.item()
-    hands.send_back(run.finish())
-    return total, [torch.zeros_like(q) if q.grad is None else q.grad.clone() for q in net.parameters()]  # Small cubes have fewer grids.
+    for path, picks in materials:
+        p, found = load(path)
+        hands, matrix = Hands(net, learn=True), Matrix(p)
+        run = Gradient(p, hands.passes, hands.choose)
+        losses.append(0.0)
+        for i in picks:
+            start = found[i]
+            steps = min(max(start[2] - 1, 3), 9)
+            v = fall(run, matrix, start, steps)
+            loss = -torch.log((v[0] - v[-2:].mean()) / (steps - 0.5)) / len(picks)  # The mean fall per CG step, on a log scale.
+            loss.backward()
+            losses[-1] += loss.item()
+        hands.send_back(run.finish())
+    return losses, [torch.zeros_like(q) if q.grad is None else q.grad.clone() for q in net.parameters()]  # Small cubes have fewer grids.
 
 
 def measure(job):
@@ -139,6 +141,8 @@ def train(args) -> None:
     settings = dict(width=args.width, blocks=args.blocks, coarse_width=args.coarse_width, coarse_blocks=args.coarse_blocks, spread=args.spread,
                     logs=args.logs, groups=args.groups, own=args.own, half=args.half, whole=args.whole)
     net = Designer(**settings)
+    if args.start:
+        net.load_state_dict(torch.load(args.start, weights_only=False)["state"])
     tools = optimisers(net, args)
     shape = lambda u: min(1, (u + 1) / 50) * 0.5 * (1 + math.cos(math.pi * u / args.updates))
     schedules = [torch.optim.lr_scheduler.LambdaLR(tool, shape) for tool in tools]
@@ -175,11 +179,11 @@ def train(args) -> None:
                 (args.output / "log.json").write_text(json.dumps(log))
             if update == args.updates:
                 break
-            jobs = [(settings, state, files[rng.integers(len(files))], rng.choice(4, 2, replace=False)) for _ in range(args.batch)]
-            found = list(pool.map(slope, jobs))
-            losses.append(np.mean([loss for loss, _ in found]))
+            batch = [(files[rng.integers(len(files))], rng.choice(4, 2, replace=False)) for _ in range(args.batch)]
+            found = list(pool.map(slope, [(settings, state, batch[i::args.workers]) for i in range(min(args.workers, args.batch))]))
+            losses.append(np.mean(sum([part for part, _ in found], [])))
             for q, *slopes in zip(net.parameters(), *[g for _, g in found]):
-                q.grad = torch.stack(slopes).mean(0)
+                q.grad = torch.stack(slopes).sum(0) / args.batch
             torch.nn.utils.clip_grad_norm_(net.parameters(), args.clip)
             for tool in tools + schedules:
                 tool.step()
@@ -197,6 +201,7 @@ def main() -> None:
     parser.add_argument("--data", type=Path)
     parser.add_argument("--judge-data", type=Path, help="where the watching layouts are, if not in --data")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--start", type=Path, help="begin with the network of this file")
     parser.add_argument("--updates", type=int, default=4000)
     parser.add_argument("--every", type=int, default=200)
     parser.add_argument("--judges", type=int, default=12)

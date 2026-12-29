@@ -243,3 +243,12 @@ Fourth round: width 96, bfloat16, Muon step 0.02, 500 updates planned, seed 1. S
 | Own networks that see the grid above, layers keep their size | 0.945 | 0.940 | 0.929 | 0.920 |
 | Own networks that see the grid above | 0.944 | 0.954 | 0.948 | 0.934 |
 | The same, deeper (5 and 3 layers) | 0.945 | 0.950 | 0.935 | 0.940 |
+
+Fifth round: cubes of 32 cells per side, 8 per update, 1000 updates, width 96, bfloat16, Muon step 0.02, seed 1. The ratio is measured on full-size layouts, as before. One of these updates takes about a quarter of the time of an update with 4 full-size layouts, so 1000 of them cost as much as about 250 of the older ones.
+
+| Trial | Ratio after 250 | 500 | 750 | 1000 | averaged, 1000 |
+|:--|--:|--:|--:|--:|--:|
+| Whole layouts, own networks for the coarser grids | 0.955 | 0.933 | 0.912 | 0.906 | 0.908 |
+| Windows of larger layouts, the same network | 0.930 | 0.917 | 0.912 | 0.906 | 0.907 |
+| Whole layouts, one shared network for the coarser grids | 0.955 | 0.941 | 0.909 | 0.907 | 0.909 |
+| Whole layouts, own networks, and a summary of the grid guides every block | 0.943 | 0.929 | 0.904 | 0.900 | 0.901 |
