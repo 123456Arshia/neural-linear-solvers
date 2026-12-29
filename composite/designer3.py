@@ -33,26 +33,36 @@ def root(v):
 
 
 @jit
+def two_roots(row, target):
+    for c in range(len(target)):
+        target[c] = np.sqrt(np.sqrt(np.abs(row[c]))) * np.sign(row[c])
+
+
+@jit
 def fine_inputs(d, x, y, z, mass, W, pairs, out):
+    """Goes channel by channel through a row of blocks, in float32, so that the roots of many cells are taken at once."""
     m = (d.shape[0] - 2) // 2
+    rows = np.zeros((7, m), np.float32)
     for a in range(m):
         for b in range(m):
-            for c in range(m):
-                e = 0
-                for cell in range(8):
-                    i, j, k = 2 * a + 1 + (cell >> 2), 2 * b + 1 + (cell >> 1 & 1), 2 * c + 1 + (cell & 1)
-                    s = 1 / d[i, j, k]
-                    out[e, a, b, c] = root(s * x[i, j, k - 1])
-                    out[e + 1, a, b, c] = root(s * x[i, j, k])
-                    out[e + 2, a, b, c] = root(s * y[i, j - 1, k])
-                    out[e + 3, a, b, c] = root(s * y[i, j, k])
-                    out[e + 4, a, b, c] = root(s * z[i - 1, j, k])
-                    out[e + 5, a, b, c] = root(s * z[i, j, k])
-                    out[e + 6, a, b, c] = root(s * mass[i, j, k])
-                    e += 7
-                for p in range(len(pairs)):
-                    cell, q = pairs[p]
-                    out[e + p, a, b, c] = root(W[2 * a + 1 + (cell >> 2), 2 * b + 1 + (cell >> 1 & 1), 2 * c + 1 + (cell & 1), q])
+            e = 0
+            for cell in range(8):
+                i, j, h = 2 * a + 1 + (cell >> 2), 2 * b + 1 + (cell >> 1 & 1), 1 + (cell & 1)
+                D, X, Y, Y0, Z, Z0, M = d[i, j], x[i, j], y[i, j], y[i, j - 1], z[i, j], z[i - 1, j], mass[i, j]
+                for c in range(m):
+                    k = 2 * c + h
+                    s = 1 / D[k]
+                    rows[0, c], rows[1, c], rows[2, c], rows[3, c] = s * X[k - 1], s * X[k], s * Y0[k], s * Y[k]
+                    rows[4, c], rows[5, c], rows[6, c] = s * Z0[k], s * Z[k], s * M[k]
+                for t in range(7):
+                    two_roots(rows[t], out[e, a, b])
+                    e += 1
+            for p in range(len(pairs)):
+                cell, q = pairs[p]
+                i, j, h = 2 * a + 1 + (cell >> 2), 2 * b + 1 + (cell >> 1 & 1), 1 + (cell & 1)
+                for c in range(m):
+                    rows[0, c] = W[i, j, 2 * c + h, q]
+                two_roots(rows[0], out[e + p, a, b])
 
 
 @jit
@@ -110,7 +120,20 @@ class Residual(nn.Module):
         return x + self.body(x)
 
 
-def stack(inputs: int, width: int, blocks: int, outputs: int) -> nn.Sequential:
+class Constants(nn.Module):
+    """The control without a network: the same answer for every block, tuned in the same training."""
+
+    def __init__(self, outputs: int):
+        super().__init__()
+        self.values = nn.Parameter(torch.zeros(outputs))
+
+    def forward(self, x):
+        return self.values[None, :, None, None, None].expand(-1, -1, *x.shape[2:])
+
+
+def stack(inputs: int, width: int, blocks: int, outputs: int) -> nn.Module:
+    if width == 0:
+        return Constants(outputs)
     net = nn.Sequential(nn.Conv3d(inputs, width, 1), *[Residual(width) for _ in range(blocks)], nn.ReLU(), nn.Conv3d(width, outputs, 1))
     nn.init.zeros_(net[-1].weight)
     nn.init.zeros_(net[-1].bias)
@@ -118,13 +141,13 @@ def stack(inputs: int, width: int, blocks: int, outputs: int) -> nn.Sequential:
 
 
 class Designer(nn.Module):
-    """coarse: give the coarse grids a network of their own, or leave them standard."""
+    """A width of 0 gives constants instead of a network. coarse_width None leaves the coarse grids standard."""
 
-    def __init__(self, width: int = 32, blocks: int = 2, coarse_width: int = 32, coarse_blocks: int = 1):
+    def __init__(self, width: int = 32, blocks: int = 3, coarse_width: int | None = 32, coarse_blocks: int = 2):
         super().__init__()
         self.settings = dict(width=width, blocks=blocks, coarse_width=coarse_width, coarse_blocks=coarse_blocks)
         self.fine = stack(FINE_INPUTS, width, blocks, 16 + len(PAIRS))
-        self.coarse = stack(COARSE_INPUTS, coarse_width, coarse_blocks, 8 + len(PAIRS)) if coarse_width else None
+        self.coarse = stack(COARSE_INPUTS, coarse_width, coarse_blocks, 8 + len(PAIRS)) if coarse_width is not None else None
         first = torch.tensor([bin(cell).count("1") % 2 == 0 for cell in range(8)])  # The colour that is smoothed first.
         base = [torch.where(first, SWING[2 * k], SWING[2 * k + 1]) for k in range(2)]
         self.register_buffer("base", torch.cat([torch.log(s / (2 - s)) for s in base])[:, None, None, None])

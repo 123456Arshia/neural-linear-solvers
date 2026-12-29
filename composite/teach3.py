@@ -73,7 +73,7 @@ def slope(job):
         v = fall(run, matrix, start, steps)
         loss = -torch.log((v[0] - v[-2:].mean()) / (steps - 0.5)) / len(picks)  # The mean fall per CG step, on a log scale.
         loss.backward()
-        total += float(loss)
+        total += loss.item()
     hands.send_back(run.finish())
     return total, [q.grad.clone() for q in net.parameters()]
 
@@ -83,7 +83,7 @@ def measure(job):
     settings, state, path = job
     torch.set_num_threads(1)
     p, found = load(path)
-    hands = Hands(network(settings, state) if settings else Designer(coarse_width=0))
+    hands = Hands(network(settings, state) if settings else Designer(width=0, coarse_width=None))
     run, matrix, out = Gradient(p, hands.passes, hands.choose), Matrix(p), []
     with torch.no_grad():
         for start in found:
@@ -155,9 +155,9 @@ def main() -> None:
     parser.add_argument("--clip", type=float, default=1.0)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--width", type=int, default=32)
-    parser.add_argument("--blocks", type=int, default=2)
+    parser.add_argument("--blocks", type=int, default=3)
     parser.add_argument("--coarse-width", type=int, default=32)
-    parser.add_argument("--coarse-blocks", type=int, default=1)
+    parser.add_argument("--coarse-blocks", type=int, default=2)
     args = parser.parse_args()
     if args.what == "train":
         return train(args)

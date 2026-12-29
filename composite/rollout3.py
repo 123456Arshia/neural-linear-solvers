@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import numpy as np
 import torch
-from torch.nn.functional import pad
 
 from composite.kernels3 import advance, dot, residual, update
 from composite.solver3 import Setup, add_spot, condition
@@ -42,22 +41,31 @@ def starts(p, setup: Setup, spots, steps: int, keep=None) -> list:
     return out
 
 
+class Product(torch.autograd.Function):
+    """A u for the finest matrix. The matrix is symmetric, so the way back is another product."""
+
+    @staticmethod
+    def forward(context, u, fine):
+        context.fine = fine
+        return product(u, fine)
+
+    @staticmethod
+    def backward(context, g):
+        return product(g, context.fine), None
+
+
+def product(u, fine):
+    full, out = np.pad(u.detach().numpy(), 1), np.zeros_like(fine[0])
+    residual(*fine, np.zeros_like(out), full, out)
+    return torch.from_numpy(-out[INNER])
+
+
 class Matrix:
     def __init__(self, p):
-        self.d, self.x, self.y, self.z = (torch.from_numpy(v[INNER].copy()) for v in (p.d, p.x, p.y, p.z))
-        self.x, self.y, self.z = self.x[:, :, :-1], self.y[:, :-1], self.z[:-1]
+        self.fine = p.d, p.x, p.y, p.z
 
     def __call__(self, u):
-        a, b, c = self.x * (u[:, :, 1:] - u[:, :, :-1]), self.y * (u[:, 1:] - u[:, :-1]), self.z * (u[1:] - u[:-1])
-        out = self.rest * u - pad(a, (0, 1)) + pad(a, (1, 0)) - pad(b, (0, 0, 0, 1)) + pad(b, (0, 0, 1, 0))
-        return out - pad(c, (0, 0, 0, 0, 0, 1)) + pad(c, (0, 0, 0, 0, 1, 0))
-
-    @property
-    def rest(self):
-        if not hasattr(self, "_rest"):
-            r = self.d - pad(self.x, (0, 1)) - pad(self.x, (1, 0)) - pad(self.y, (0, 0, 0, 1)) - pad(self.y, (0, 0, 1, 0))
-            self._rest = r - pad(self.z, (0, 0, 0, 0, 0, 1)) - pad(self.z, (0, 0, 0, 0, 1, 0))
-        return self._rest
+        return Product.apply(u, self.fine)
 
 
 class Use(torch.autograd.Function):
