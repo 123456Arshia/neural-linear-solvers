@@ -72,6 +72,16 @@ At most three designs are trained. The test layouts are opened once. Every train
 
 **Design 2 in full, written before its training.** Width 96 with 4 layers for the finest grid, which treats the three axes alike. Own networks of width 96 with 3 layers for the second and the third grid, the third one also for the fourth grid. A summary of the grid guides every block. Inputs on a log scale, bfloat16. Muon with step 0.02 and layers that keep their size, Adam with 2e-3 for the rest. First 8000 updates of 16 cubes with 32 cells per side, then 600 updates of 4 full-size layouts with a tenth of the steps, starting from the best network of the first part. "Best" is always the lowest watching ratio on `val` 100 to 111. Random start 0 is judged on `val` 140 to 159 like design 1.
 
+### Design 2 missed
+
+*Written on 2026-12-29, before design 3 was chosen or trained.*
+
+**Design 2, one network, on `val` 140 to 159** (20 layouts, 100 steps, fastest of 3): median iterations 446 → 404 (9.2% fewer), median time 4.66 → 4.54 s (2.5% less). Every solve converged. Both numbers are below 10%, so design 2 counts as failed, and the test stays closed.
+
+Other ways to sum up the same runs look better. The geometric mean of the ratio per layout is 0.847 for iterations (95% interval 0.822 to 0.874) and 0.896 for time (0.827 to 0.958), and the median of the ratios per layout is 0.837 and 0.927. The rule was fixed as the change of the medians, so these numbers do not decide. They were looked at only after the result was known.
+
+The times of this run are unreliable. The same simulation took up to 1.6 times as long in another repeat, and the baseline's median was 4.66 s against 4.11 s in the run of design 1. On layout 141 the baseline was slowed down in all three repeats, which flatters the network. The iterations do not depend on the clock, and they alone already miss the mark.
+
 ### The test
 
 *Written on 2026-12-29, while the first network of design 2 was in training and before it was judged.*
