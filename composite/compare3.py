@@ -20,7 +20,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from composite.designer3 import SWING, Designer, design
+from composite.designer3 import SWING, Designer, design, settle
 from composite.problems3 import INNER, make, moving_spot
 from composite.solver3 import Options, Setup, add_spot, simulate
 
@@ -46,7 +46,7 @@ def load(path: Path) -> Designer:
     saved = torch.load(path, weights_only=False)
     net = Designer(**saved["settings"])
     net.load_state_dict(saved["state"])
-    return net.eval()
+    return settle(net)
 
 
 def run(args) -> None:

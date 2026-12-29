@@ -170,11 +170,14 @@ class Alike(nn.Module):
             free = np.arange(width)[:, None, None] * inputs * size**3 + channel[None, :, None] * size**3 + offset
             places.append(free)
         self.register_buffer("place", torch.from_numpy(np.stack(places).ravel()), persistent=False)
-        self.weight.place = self.place
+        self.weight.place, self.ready = self.place, None
+
+    def full(self):
+        return self.weight.reshape(-1)[self.place].view(self.shape), self.bias.repeat(6)
 
     def forward(self, x):
-        weight = self.weight.reshape(-1)[self.place].view(self.shape)
-        return nn.functional.conv3d(x, weight, self.bias.repeat(6), self.stride, self.shape[-1] // 2 if self.stride == 1 else 0)
+        weight, bias = self.ready or self.full()
+        return nn.functional.conv3d(x, weight, bias, self.stride, self.shape[-1] // 2 if self.stride == 1 else 0)
 
 
 class Answer(nn.Module):
@@ -186,10 +189,13 @@ class Answer(nn.Module):
         back = np.stack([np.argsort(m) for m in moves])
         self.register_buffer("rows", torch.from_numpy(back), persistent=False)
         self.register_buffer("columns", torch.from_numpy((BACK[:, :, None] * width + np.arange(width)).reshape(6, -1)), persistent=False)
+        self.ready = None
+
+    def full(self):
+        return sum(self.weight[r][:, c] for r, c in zip(self.rows, self.columns)) / 6, self.bias[self.rows].mean(0)
 
     def forward(self, x):
-        weight = sum(self.weight[r][:, c] for r, c in zip(self.rows, self.columns)) / 6
-        return nn.functional.conv3d(x, weight, self.bias[self.rows].mean(0))
+        return nn.functional.conv3d(x, *(self.ready or self.full()))
 
 
 class Residual(nn.Module):
@@ -366,6 +372,15 @@ class Hands:
             outputs += [r, new]
             slopes += [torch.from_numpy(np.stack(passes) if k == 0 else relax[k][None]).float(), torch.from_numpy(g)]
         torch.autograd.backward(outputs, slopes)
+
+
+def settle(net: Designer) -> Designer:
+    """Writes out the full layers once, for a network that is no longer trained."""
+    with torch.no_grad():
+        for layer in net.modules():
+            if isinstance(layer, (Alike, Answer)):
+                layer.ready = layer.full()
+    return net.eval()
 
 
 def design(net: Designer) -> dict:

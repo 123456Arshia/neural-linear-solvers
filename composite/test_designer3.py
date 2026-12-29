@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 import torch
 
-from composite.designer3 import PAIRS, SWING, TURNS, Designer, Hands, design, grid_turns
+from composite.designer3 import PAIRS, SWING, TURNS, Designer, Hands, design, grid_turns, settle
 from composite.gradient3 import INNER, Gradient
 from composite.problems3 import make, moving_spot
 from composite.rollout3 import Matrix, fall, starts
@@ -108,3 +108,13 @@ def test_turning_the_material_turns_the_answers():
             order, pairs = np.argsort(inputs[g][:len(x)]), np.argsort(outputs[g][-26:])
             r, n = net(k, turn(x, t)[order], turn(W, t)[pairs])
             assert torch.allclose(r, turn(plain[k][0], t), atol=1e-5) and torch.allclose(n, turn(plain[k][1], t)[pairs], atol=1e-5)
+
+
+def test_a_settled_network_gives_the_same_solver(problem):
+    form = dict(width=12, coarse_width=12, logs=True, own=2, half=True, whole=True, alike=2)
+    r, one, two = (np.zeros_like(problem.d) for _ in range(3))
+    r[INNER] = np.random.default_rng(0).standard_normal((N,) * 3)
+    net = random_net(**form)
+    condition(Setup(problem, Options(), **design(net)).data, r, one)
+    condition(Setup(problem, Options(), **design(settle(net))).data, r, two)
+    assert np.array_equal(one, two)
