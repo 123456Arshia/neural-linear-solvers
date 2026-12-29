@@ -5,7 +5,8 @@
     python -m composite.compare3 table found.json
 
 The methods take turns within every layout, and the fastest of the repeats counts for each of them. The time of a network is part
-of its set-up. The first entry of METHODS is the baseline of problem A in PROTOCOL3.md, the others show that it is a fair choice.
+of its set-up. A run that was stopped goes on where it was when the same command is given again. The row "best standard method, chosen
+afterwards" takes the fastest standard method of every layout, which nobody can do beforehand. The first entry of METHODS is the baseline of problem A in PROTOCOL3.md, the others show that it is a fair choice.
 """
 from __future__ import annotations
 
@@ -55,8 +56,15 @@ def run(args) -> None:
     warm = make("train", 0, args.n)
     for options, net in methods.values():  # Compile and touch everything once.
         once(warm, moving_spot("train", 0, 5, args.n), 5, options, net)
-    found = dict(split=args.split, family=args.family, n=args.n, steps=args.steps, layouts={})
+    found = dict(split=args.split, family=args.family, n=args.n, steps=args.steps, repeats=args.repeats, methods=list(methods), layouts={})
+    if args.output.exists():
+        before = json.loads(args.output.read_text())
+        if {**before, "layouts": {}} != found:
+            raise SystemExit(f"{args.output} belongs to other settings")
+        found = before
     for number in args.layouts:
+        if str(number) in found["layouts"]:
+            continue
         p = make(args.split, number, args.n, family=args.family)
         spots, rows = moving_spot(args.split, number, args.steps, args.n), {}
         for turn in range(args.repeats):
@@ -65,15 +73,25 @@ def run(args) -> None:
                 setup, solve, counts, worst = once(p, spots, args.steps, *methods[name])
                 row = rows.setdefault(name, dict(setup=[], solve=[], counts=counts, worst=worst))
                 row["setup"].append(setup), row["solve"].append(solve)
-        found["layouts"][number] = rows
+        found["layouts"][str(number)] = rows
         args.output.write_text(json.dumps(found))
+
+
+def whole(row: dict) -> float:
+    return min(a + b for a, b in zip(row["setup"], row["solve"]))
+
+
+AFTERWARDS = "best standard method, chosen afterwards"
 
 
 def summary(found: dict, base: str = "standard") -> list[dict]:
     """For each method: medians, and the ratio to the baseline as a geometric mean over the layouts with a 95% interval."""
     rng, rows = np.random.default_rng(0), []
-    whole = lambda row: min(a + b for a, b in zip(row["setup"], row["solve"]))
     names = list(next(iter(found["layouts"].values())))
+    usual = [name for name in names if name in METHODS]
+    if len(usual) > 1:
+        found = {**found, "layouts": {k: {**l, AFTERWARDS: min((l[name] for name in usual), key=whole)} for k, l in found["layouts"].items()}}
+        names.insert(len(usual), AFTERWARDS)
     for name in names:
         counts = np.array([[sum(l[m]["counts"]) for m in (name, base)] for l in found["layouts"].values()], float)
         times = np.array([[whole(l[m]) for m in (name, base)] for l in found["layouts"].values()])
@@ -118,10 +136,12 @@ def outside(args) -> None:
                     np.ascontiguousarray(part[INNER]).tofile(file)
                 record = simulate(p, setup, spots, args.steps, keep=lambda f, u: (np.ascontiguousarray(f[INNER]).tofile(file), np.ascontiguousarray(u[INNER]).tofile(file)))
             record = simulate(p, setup, spots, args.steps)
-            rows["standard"].append([record.setup, record.times.sum(), record.counts.sum(), record.residuals.max()])
+            rows["standard"].append([float(v) for v in (record.setup, record.times.sum(), record.counts.sum(), record.residuals.max())])
             for name, method in OUTSIDE.items():
                 done = subprocess.run([args.program.resolve(), path, *method, "1e-8"], capture_output=True, text=True, check=True, env=os.environ | {"OMP_NUM_THREADS": "1"})
                 rows[name].append([float(v) for v in done.stdout.split()[-4:]])
+            if args.output:
+                args.output.write_text(json.dumps(dict(split=args.split, family=args.family, n=args.n, steps=args.steps, rows=rows)))
     print(f"| Conditioner for CG, {args.family}, {args.steps} steps | Iterations per step | ms per iteration | Set-up ms | Seconds for 100 steps | Largest residual |\n|:--|--:|--:|--:|--:|--:|")
     for name, v in rows.items():
         a, b, c, worst = np.array(v).T
