@@ -20,7 +20,7 @@ def problem():
 def random_net(**form):
     torch.manual_seed(0)
     net = Designer(width=8, blocks=1, coarse_width=8, **(form or dict(spread=True)))
-    for part in (net.fine, net.coarse):
+    for part in (net.fine, *(net.coarse if net.settings["own"] else [net.coarse])):
         torch.nn.init.normal_(part[-1].weight, std=0.3)
     return net
 
@@ -33,7 +33,7 @@ def test_an_untrained_network_is_the_tuned_standard_method(problem):
     assert np.allclose(one, two, rtol=1e-4, atol=1e-6 * np.abs(one).max())
 
 
-@pytest.mark.parametrize("form", (dict(spread=True), dict(logs=True, groups=4)))
+@pytest.mark.parametrize("form", (dict(spread=True), dict(logs=True, groups=4), dict(logs=True, own=2, half=True)))
 def test_any_network_gives_a_valid_solver(problem, form):
     net, spots = random_net(**form), moving_spot("train", 5, 5, N)
     setup = Setup(problem, Options(single=False), **design(net))
@@ -58,9 +58,10 @@ def test_training_sees_the_same_solver(problem):
     assert np.allclose(run.apply(start[0]), out, rtol=1e-4, atol=1e-6 * np.abs(out).max())
 
 
-def test_the_gradient_reaches_the_network(problem):
+@pytest.mark.parametrize("form", (dict(spread=True), dict(logs=True, own=1)))
+def test_the_gradient_reaches_the_network(problem, form):
     """Relaxations do not change the coarse matrices, so their gradient is exact and can be compared with differences."""
-    net, spots = random_net(), moving_spot("train", 5, 4, N)
+    net, spots = random_net(**form), moving_spot("train", 5, 4, N)
     start, matrix = starts(problem, Setup(problem, Options()), spots, 4)[2], Matrix(problem)
     bias = net.fine[-1].bias
     move = torch.zeros_like(bias)
@@ -80,7 +81,7 @@ def test_the_gradient_reaches_the_network(problem):
             values.append(float(value()[0]))
             bias -= sign * step * move
     assert np.isclose((values[0] - values[1]) / (2 * step), slope, rtol=2e-2)
-    assert float(net.coarse[-1].weight.grad.abs().sum()) > 0 and len(PAIRS) == 26
+    assert all(float(q.grad.abs().sum()) > 0 for q in net.parameters() if q.dim() > 1) and len(PAIRS) == 26
 
 
 def test_muon_moves_every_direction_of_a_layer_by_the_same_amount():

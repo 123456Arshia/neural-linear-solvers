@@ -106,10 +106,11 @@ class Muon(torch.optim.Optimizer):
             for q in group["params"]:
                 v = self.state[q].setdefault("average", torch.zeros_like(q))
                 v.mul_(group["momentum"]).add_(q.grad)
-                g = (q.grad + group["momentum"] * v).flatten(1)
-                U, S, V = torch.linalg.svd(g, full_matrices=False)
+                g = (q.grad + group["momentum"] * v).flatten(1).double()
+                size2, U = torch.linalg.eigh(g @ g.T)  # Layers have at least as many columns as rows.
+                nearest = (U * size2.clamp_min(1e-12 * size2[-1] + 1e-60).rsqrt()) @ (U.T @ g)
                 size = q.norm()
-                q.sub_(group["lr"] * (U @ V).view_as(q))
+                q.sub_(group["lr"] * nearest.view_as(q).to(q))
                 if group["hold"]:
                     q.mul_(size / q.norm())
 
@@ -127,7 +128,7 @@ def train(args) -> None:
     torch.manual_seed(args.seed)
     rng = np.random.default_rng(args.seed)
     settings = dict(width=args.width, blocks=args.blocks, coarse_width=args.coarse_width, coarse_blocks=args.coarse_blocks, spread=args.spread,
-                    logs=args.logs, groups=args.groups)
+                    logs=args.logs, groups=args.groups, own=args.own, half=args.half)
     net = Designer(**settings)
     tools = optimisers(net, args)
     shape = lambda u: min(1, (u + 1) / 50) * 0.5 * (1 + math.cos(math.pi * u / args.updates))
@@ -199,6 +200,8 @@ def main() -> None:
     parser.add_argument("--spread", action="store_true")
     parser.add_argument("--logs", action="store_true")
     parser.add_argument("--groups", type=int, default=1)
+    parser.add_argument("--own", type=int, default=0, help="networks for the coarse grids, one each, that also see the grid above")
+    parser.add_argument("--half", action="store_true", help="layers in bfloat16")
     parser.add_argument("--muon", type=float, default=0.0, help="step size of Muon for the middle layers, 0 for Adam everywhere")
     parser.add_argument("--hold", action="store_true", help="keep the size of the middle layers")
     args = parser.parse_args()

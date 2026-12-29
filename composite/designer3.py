@@ -143,21 +143,49 @@ def stack(inputs: int, width: int, blocks: int, outputs: int, groups: int = 1) -
 class Designer(nn.Module):
     """A width of 0 gives constants instead of a network. coarse_width None leaves the coarse grids standard.
         spread adds inputs on a log scale: how far heat spreads from each cell in one time step.
-        logs adds all couplings on a log scale instead, so that small ones can be told apart. groups splits the wide layers."""
+        logs adds all couplings on a log scale instead, so that small ones can be told apart. groups splits the wide layers.
+        own gives each of the first own coarse grids a network of its own, and passes down what was learned about the grid above:
+        a cell of a coarse grid is a block of the grid above. The later grids share the last of these networks.
+        half computes the layers in bfloat16, which processors with matrix units (AMX) do several times faster."""
 
     def __init__(self, width: int = 32, blocks: int = 3, coarse_width: int | None = 32, coarse_blocks: int = 2,
-                 spread: bool = False, logs: bool = False, groups: int = 1):
+                 spread: bool = False, logs: bool = False, groups: int = 1, own: int = 0,
+                 half: bool = False):
         super().__init__()
         self.settings = dict(width=width, blocks=blocks, coarse_width=coarse_width, coarse_blocks=coarse_blocks, spread=spread,
-                             logs=logs, groups=groups)
+                             logs=logs, groups=groups, own=own, half=half)
         more = [8 * 7, 8 * 27] if logs else [8 * spread] * 2
         self.fine = stack(FINE_INPUTS + more[0], width, blocks, 16 + len(PAIRS), groups)
-        self.coarse = None
-        if coarse_width is not None:
-            self.coarse = stack(COARSE_INPUTS + more[1], coarse_width, coarse_blocks, 8 + len(PAIRS), groups)
+        self.coarse, self.above = None, None
+        coarse = lambda: stack(COARSE_INPUTS + more[1], coarse_width, coarse_blocks, 8 + len(PAIRS), 1 if own else groups)
+        if own:
+            self.coarse = nn.ModuleList([coarse() for _ in range(own)])
+            self.down = nn.ModuleList([nn.Conv3d(coarse_width if k else width, coarse_width, 2, stride=2) for k in range(own)])
+        elif coarse_width is not None:
+            self.coarse = coarse()
+        if half:
+            self.to(memory_format=torch.channels_last_3d)
         first = torch.tensor([bin(cell).count("1") % 2 == 0 for cell in range(8)])  # The colour that is smoothed first.
         base = [torch.where(first, SWING[2 * k], SWING[2 * k + 1]) for k in range(2)]
         self.register_buffer("base", torch.cat([torch.log(s / (2 - s)) for s in base])[:, None, None, None])
+
+    def look(self, k: int, x):
+        if not self.settings["half"]:
+            return self.layers(k, x)
+        with torch.autocast("cpu", dtype=torch.bfloat16):
+            x = x.to(torch.bfloat16).to(memory_format=torch.channels_last_3d)  # One after the other is much faster.
+            return self.layers(k, x).float().contiguous()
+
+    def layers(self, k: int, x):
+        if not self.settings["own"]:
+            return (self.coarse if k else self.fine)(x)
+        here = min(k, len(self.coarse)) - 1
+        net = self.coarse[here] if k else self.fine
+        x = net[0](x)
+        if k:
+            x = x + self.down[here](self.above)
+        self.above = net[1:-1](x)
+        return net[-1](self.above)
 
     def forward(self, k: int, inputs, W):
         """inputs and standard weights of one grid, as (channels, m, m, m). Returns relaxations of the cells and new weights."""
@@ -167,7 +195,7 @@ class Designer(nn.Module):
         elif self.settings["spread"]:  # The heat capacity of a cell over its diagonal was sent as a fourth root.
             own = inputs[13:8 * 27:27] if k else inputs[6:8 * 7:7]
             inputs = torch.cat([inputs, -1.2 * torch.log10(own.clamp_min(1e-3))])
-        raw = (self.coarse if k else self.fine)(inputs[None])[0]
+        raw = self.look(k, inputs[None])[0]
         count = 8 if k else 16
         relax = 2 * torch.sigmoid(raw[:count] if k else raw[:count] + self.base)
         grow = W * torch.exp(3 * torch.tanh(raw[count:] / 3))

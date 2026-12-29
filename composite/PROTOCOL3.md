@@ -64,6 +64,8 @@ At most three designs are trained. The test layouts are opened once. Every train
 
 **Correction, still before any network of design 2 was judged.** The full training was stopped at update 750. The watching ratio was 0.945, 0.935 and 0.948 after 250, 500 and 750 updates, and the largest singular values of the middle layers had grown to about five. That fits a random walk driven by the noise of small batches, which trials of 300 updates are too short to show. So there is a third round of trials with 1000 updates each: Muon with step 0.02 as before, the same with layers that keep their size, the same with step 0.01, and Adam for all layers. A running average of the network is measured next to the network itself. The best form is then trained in full as design 2.
 
+**Second change, also before any network of design 2 was judged.** Switching parts of the fitted numbers on and off showed that the finest grid alone brings 12%, the coarser grids alone 7%, and both together 28%. One shared network for all coarser grids that sees nothing of the finest grid is a poor match for that. The third round was therefore stopped after 400 updates. The fourth round tries networks where every coarser grid has its own part, which also receives what was learned about the grid above. The layers now run in bfloat16, which makes a network of width 96 as fast as the old one of width 32 on this processor. The report will also give the running time without this hardware feature. The best form is trained in full as design 2.
+
 ---
 
 # Version 1

@@ -210,3 +210,27 @@ While design 1 was studied, some layouts looked as if they needed more work on t
 An oracle that knows the fastest of three standard cycles for every layout (V, W, grids that follow the material) would save 5% of the total time as a geometric mean and 2.5% of the median. The final test runs all three, so that this can be reported.
 
 Numbers fitted to single layouts with the W-cycle from grid 2 take 97, 112, 84 and 78 iterations (layouts 6000, 6001, 6002, 6004), against 98, 142, 91 and 90 with the baseline's cycle. After the 16% higher cost that is no gain, so the network also keeps the baseline's cycle.
+
+Third round: width 64 in 4 groups, 1000 updates planned, seed 1. It was stopped after 400 updates, when the fourth round made these forms obsolete. "Averaged" is a running average of the network.
+
+| Trial | Ratio after 200 | averaged | Ratio after 400 | averaged |
+|:--|--:|--:|--:|--:|
+| Muon step 0.02 | 0.949 | 0.935 | 0.934 | 0.922 |
+| Muon step 0.01, layers keep their size | 0.943 | 0.936 | 0.932 | 0.930 |
+| Muon step 0.02, layers keep their size | 0.958 | 0.938 | | |
+| Adam 2e-3 everywhere | 0.947 | 0.945 | | |
+
+## What the fitted numbers do
+
+The numbers fitted to eight training layouts (6000 to 6006 and 6008) were switched on in parts, 30 real time steps. Geometric mean of the iterations relative to the standard method:
+
+| Fitted numbers in use | Ratio |
+|:--|--:|
+| all | 0.721 |
+| only the finest grid | 0.881 |
+| only the coarser grids | 0.928 |
+| all, but averaged over cells of the same kind far from borders between materials | 0.735 |
+| all, but averaged over cells of the same kind near borders | 0.918 |
+| all, but the coarser grids averaged over cells of the same kind | 0.847 |
+
+So the saving comes from the cells near borders, and only when the finest and the coarser grids fit each other. Averages of ten fits, the same for every material, save 2% on twelve other layouts. They do not depend on where a cell sits in the coarser grids.
