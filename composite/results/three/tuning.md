@@ -234,3 +234,12 @@ The numbers fitted to eight training layouts (6000 to 6006 and 6008) were switch
 | all, but the coarser grids averaged over cells of the same kind | 0.847 |
 
 So the saving comes from the cells near borders, and only when the finest and the coarser grids fit each other. Averages of ten fits, the same for every material, save 2% on twelve other layouts. They do not depend on where a cell sits in the coarser grids.
+
+Fourth round: width 96, bfloat16, Muon step 0.02, 500 updates planned, seed 1. Stopped after 250 updates, because no form learned faster than the ones before, and a new way of training looked more useful.
+
+| Trial | Ratio after 125 | averaged | Ratio after 250 | averaged |
+|:--|--:|--:|--:|--:|
+| One shared network for the coarser grids | 0.945 | 0.945 | 0.919 | 0.920 |
+| Own networks that see the grid above, layers keep their size | 0.945 | 0.940 | 0.929 | 0.920 |
+| Own networks that see the grid above | 0.944 | 0.954 | 0.948 | 0.934 |
+| The same, deeper (5 and 3 layers) | 0.945 | 0.950 | 0.935 | 0.940 |

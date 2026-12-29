@@ -22,18 +22,21 @@ def random_net(**form):
     net = Designer(width=8, blocks=1, coarse_width=8, **(form or dict(spread=True)))
     for part in (net.fine, *(net.coarse if net.settings["own"] else [net.coarse])):
         torch.nn.init.normal_(part[-1].weight, std=0.3)
+    for part in net.guide if net.settings["whole"] else []:
+        torch.nn.init.normal_(part[-1].weight, std=0.1)
     return net
 
 
-def test_an_untrained_network_is_the_tuned_standard_method(problem):
+@pytest.mark.parametrize("form", (dict(width=8, coarse_width=8, whole=True), dict(width=0, coarse_width=0)))
+def test_an_untrained_network_is_the_tuned_standard_method(problem, form):
     r, one, two = (np.zeros_like(problem.d) for _ in range(3))
     r[INNER] = np.random.default_rng(0).standard_normal((N,) * 3)
     condition(Setup(problem, Options(swing=SWING)).data, r, one)
-    condition(Setup(problem, Options(), **design(Designer(width=8, coarse_width=8))).data, r, two)
+    condition(Setup(problem, Options(), **design(Designer(**form))).data, r, two)
     assert np.allclose(one, two, rtol=1e-4, atol=1e-6 * np.abs(one).max())
 
 
-@pytest.mark.parametrize("form", (dict(spread=True), dict(logs=True, groups=4), dict(logs=True, own=2, half=True)))
+@pytest.mark.parametrize("form", (dict(spread=True), dict(logs=True, groups=4), dict(logs=True, own=2, half=True, whole=True)))
 def test_any_network_gives_a_valid_solver(problem, form):
     net, spots = random_net(**form), moving_spot("train", 5, 5, N)
     setup = Setup(problem, Options(single=False), **design(net))
@@ -58,7 +61,7 @@ def test_training_sees_the_same_solver(problem):
     assert np.allclose(run.apply(start[0]), out, rtol=1e-4, atol=1e-6 * np.abs(out).max())
 
 
-@pytest.mark.parametrize("form", (dict(spread=True), dict(logs=True, own=1)))
+@pytest.mark.parametrize("form", (dict(spread=True), dict(logs=True, own=1, whole=True)))
 def test_the_gradient_reaches_the_network(problem, form):
     """Relaxations do not change the coarse matrices, so their gradient is exact and can be compared with differences."""
     net, spots = random_net(**form), moving_spot("train", 5, 4, N)

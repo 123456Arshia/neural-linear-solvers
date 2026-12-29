@@ -152,13 +152,14 @@ def make(split: str, number: int, n: int = 64, window: int | None = None, family
                    rng.uniform(20, 200, 3), rng.uniform(0, 2 * np.pi, 3))
 
 
-def moving_spot(split: str, number: int, steps: int, n: int = 64) -> np.ndarray:
+def moving_spot(split: str, number: int, steps: int, n: int = 64, zoom: float = 1) -> np.ndarray:
     """The heat of a round hot spot that crosses the cube at constant speed and turns back at the sides.
 
+    zoom is the side of the layout over the side of this cube, when the cube is a window of a layout.
     Returns one row of three factors per step. The heat of cell (i, j, k) in step t is out[t, 0, i] * out[t, 1, j] * out[t, 2, k].
     """
     rng = np.random.default_rng([SPLITS[split] + number, 11])
-    width, speed, strength = rng.uniform(0.04, 0.08), 10 ** rng.uniform(-2, -1), 10 ** rng.uniform(-1, 0)
+    width, speed, strength = zoom * rng.uniform(0.04, 0.08), zoom * 10 ** rng.uniform(-2, -1), 10 ** rng.uniform(-1, 0)
     direction = rng.standard_normal(3)
     way = rng.uniform(0, 1, 3) + np.arange(1, steps + 1)[:, None] * speed * direction / np.linalg.norm(direction)
     place = 1 - np.abs(way % 2 - 1)

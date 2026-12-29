@@ -88,10 +88,11 @@ def take(W, pairs, out):
     m = (W.shape[0] - 2) // 2
     for a in range(m):
         for b in range(m):
-            for c in range(m):
-                for p in range(len(pairs)):
-                    cell, q = pairs[p]
-                    out[p, a, b, c] = W[2 * a + 1 + (cell >> 2), 2 * b + 1 + (cell >> 1 & 1), 2 * c + 1 + (cell & 1), q]
+            for p in range(len(pairs)):
+                cell, q = pairs[p]
+                line, h = W[2 * a + 1 + (cell >> 2), 2 * b + 1 + (cell >> 1 & 1)], 1 + (cell & 1)
+                for c in range(m):
+                    out[p, a, b, c] = line[2 * c + h, q]
 
 
 @jit
@@ -99,10 +100,11 @@ def put(values, pairs, W):
     m = (W.shape[0] - 2) // 2
     for a in range(m):
         for b in range(m):
-            for c in range(m):
-                for p in range(len(pairs)):
-                    cell, q = pairs[p]
-                    W[2 * a + 1 + (cell >> 2), 2 * b + 1 + (cell >> 1 & 1), 2 * c + 1 + (cell & 1), q] = values[p, a, b, c]
+            for p in range(len(pairs)):
+                cell, q = pairs[p]
+                line, h = W[2 * a + 1 + (cell >> 2), 2 * b + 1 + (cell >> 1 & 1)], 1 + (cell & 1)
+                for c in range(m):
+                    line[2 * c + h, q] = values[p, a, b, c]
 
 
 def join(v):
@@ -116,8 +118,8 @@ class Residual(nn.Module):
         super().__init__()
         self.body = nn.Sequential(nn.ReLU(), nn.Conv3d(width, width, 3, padding=1, groups=groups), nn.ReLU(), nn.Conv3d(width, width, 1))
 
-    def forward(self, x):
-        return x + self.body(x)
+    def forward(self, x, guide=None):
+        return x + self.body(x if guide is None else x * (1 + guide[0]) + guide[1])
 
 
 class Constants(nn.Module):
@@ -140,20 +142,28 @@ def stack(inputs: int, width: int, blocks: int, outputs: int, groups: int = 1) -
     return net
 
 
+def guide(width: int, blocks: int) -> nn.Module:
+    net = nn.Sequential(nn.Linear(3 * width, width), nn.ReLU(), nn.Linear(width, 2 * width * blocks))
+    nn.init.zeros_(net[-1].weight)
+    nn.init.zeros_(net[-1].bias)
+    return net
+
+
 class Designer(nn.Module):
     """A width of 0 gives constants instead of a network. coarse_width None leaves the coarse grids standard.
         spread adds inputs on a log scale: how far heat spreads from each cell in one time step.
         logs adds all couplings on a log scale instead, so that small ones can be told apart. groups splits the wide layers.
         own gives each of the first own coarse grids a network of its own, and passes down what was learned about the grid above:
         a cell of a coarse grid is a block of the grid above. The later grids share the last of these networks.
+        whole lets a summary of the entire grid scale and shift the features of every block.
         half computes the layers in bfloat16, which processors with matrix units (AMX) do several times faster."""
 
     def __init__(self, width: int = 32, blocks: int = 3, coarse_width: int | None = 32, coarse_blocks: int = 2,
                  spread: bool = False, logs: bool = False, groups: int = 1, own: int = 0,
-                 half: bool = False):
+                 half: bool = False, whole: bool = False):
         super().__init__()
         self.settings = dict(width=width, blocks=blocks, coarse_width=coarse_width, coarse_blocks=coarse_blocks, spread=spread,
-                             logs=logs, groups=groups, own=own, half=half)
+                             logs=logs, groups=groups, own=own, half=half, whole=whole)
         more = [8 * 7, 8 * 27] if logs else [8 * spread] * 2
         self.fine = stack(FINE_INPUTS + more[0], width, blocks, 16 + len(PAIRS), groups)
         self.coarse, self.above = None, None
@@ -163,6 +173,8 @@ class Designer(nn.Module):
             self.down = nn.ModuleList([nn.Conv3d(coarse_width if k else width, coarse_width, 2, stride=2) for k in range(own)])
         elif coarse_width is not None:
             self.coarse = coarse()
+        if whole:
+            self.guide = nn.ModuleList([guide(width, blocks)] + [guide(coarse_width, coarse_blocks) for _ in range(max(own, 1))])
         if half:
             self.to(memory_format=torch.channels_last_3d)
         first = torch.tensor([bin(cell).count("1") % 2 == 0 for cell in range(8)])  # The colour that is smoothed first.
@@ -177,14 +189,22 @@ class Designer(nn.Module):
             return self.layers(k, x).float().contiguous()
 
     def layers(self, k: int, x):
-        if not self.settings["own"]:
-            return (self.coarse if k else self.fine)(x)
-        here = min(k, len(self.coarse)) - 1
-        net = self.coarse[here] if k else self.fine
+        own, whole = self.settings["own"], self.settings["whole"]
+        here = min(k, max(own, 1))
+        net = self.fine if k == 0 else self.coarse[here - 1] if own else self.coarse
+        if isinstance(net, Constants):
+            return net(x)
         x = net[0](x)
-        if k:
-            x = x + self.down[here](self.above)
-        self.above = net[1:-1](x)
+        if own and k:
+            x = x + self.down[here - 1](self.above)
+        guides = [None] * (len(net) - 3)
+        if whole:
+            with torch.autocast("cpu", enabled=False):
+                found = torch.cat([x.mean((2, 3, 4)), x.amax((2, 3, 4)), x.amin((2, 3, 4))], 1).float()
+                guides = self.guide[here](found).view(len(guides), 2, 1, -1, 1, 1, 1).to(x.dtype)
+        for block, by in zip(net[1:-2], guides):
+            x = block(x, by)
+        self.above = net[-2](x)
         return net[-1](self.above)
 
     def forward(self, k: int, inputs, W):

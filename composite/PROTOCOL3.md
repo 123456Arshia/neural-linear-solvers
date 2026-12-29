@@ -66,6 +66,8 @@ At most three designs are trained. The test layouts are opened once. Every train
 
 **Second change, also before any network of design 2 was judged.** Switching parts of the fitted numbers on and off showed that the finest grid alone brings 12%, the coarser grids alone 7%, and both together 28%. One shared network for all coarser grids that sees nothing of the finest grid is a poor match for that. The third round was therefore stopped after 400 updates. The fourth round tries networks where every coarser grid has its own part, which also receives what was learned about the grid above. The layers now run in bfloat16, which makes a network of width 96 as fast as the old one of width 32 on this processor. The report will also give the running time without this hardware feature. The best form is trained in full as design 2.
 
+**Third change, also before any network of design 2 was judged.** No form of the fourth round learned faster than the others, so it was stopped after 250 updates. All trials show the same slow learning, while one material alone is learned within a few hundred updates. The network needs many more different materials per hour. The fifth round therefore trains on cubes of 32 cells per side, which take an eighth of the time: whole layouts made at that size, or windows cut out of layouts of 64 cells. Their numbers start at `train` 30000 and 40000. The watching ratio is still measured on the full-size layouts `val` 100 to 111. A last part of the full training uses full-size layouts.
+
 ---
 
 # Version 1

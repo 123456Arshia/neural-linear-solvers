@@ -15,6 +15,7 @@ import math
 import time
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import torch
@@ -29,20 +30,28 @@ RUN = 25
 
 
 def prepare(job) -> None:
-    split, number, family, folder = job
+    split, number, family, n, window, folder = job
     path = Path(folder) / f"{split}-{family}-{number}.npz"
     if path.exists():
         return
-    p, rng = make(split, number, family=family), np.random.default_rng(number)
+    p, rng = make(split, number, n, window, family), np.random.default_rng(number)
+    if len(np.unique(p.k)) == 1:  # A window that lies inside one material teaches nothing.
+        return
     keep = [0, int(rng.integers(1, 5)), int(rng.integers(5, 13)), int(rng.integers(13, RUN))]
-    found = starts(p, Setup(p, Options(swing=SWING)), moving_spot(split, number, RUN), keep[-1] + 1, keep)
-    np.savez(path, r=np.stack([r[INNER] for r, _, _ in found]).astype(np.float32), whole=[w for _, w, _ in found], steps=[k for _, _, k in found])
+    spots = moving_spot(split, number, RUN, window or n, n / (window or n))
+    found = starts(p, Setup(p, Options(swing=SWING)), spots, keep[-1] + 1, keep)
+    more = dict(matrix=np.stack([v[INNER] for v in (p.d, p.x, p.y, p.z)])) if window else {}
+    np.savez_compressed(path, r=np.stack([r[INNER] for r, _, _ in found]).astype(np.float32), whole=[w for _, w, _ in found],
+                        steps=[k for _, _, k in found], **more)
 
 
 def load(path: Path):
     split, family, number = path.stem.split("-")
     saved = np.load(path)
-    p = make(split, int(number), family=family)
+    if "matrix" in saved:
+        p = SimpleNamespace(**{name: np.pad(v, 1) for name, v in zip("dxyz", saved["matrix"])})
+    else:
+        p = make(split, int(number), saved["r"].shape[-1], family=family)
     return p, [(np.pad(r.astype(float), 1), float(w), int(k)) for r, w, k in zip(saved["r"], saved["whole"], saved["steps"])]
 
 
@@ -75,7 +84,7 @@ def slope(job):
         loss.backward()
         total += loss.item()
     hands.send_back(run.finish())
-    return total, [q.grad.clone() for q in net.parameters()]
+    return total, [torch.zeros_like(q) if q.grad is None else q.grad.clone() for q in net.parameters()]  # Small cubes have fewer grids.
 
 
 def measure(job):
@@ -128,12 +137,12 @@ def train(args) -> None:
     torch.manual_seed(args.seed)
     rng = np.random.default_rng(args.seed)
     settings = dict(width=args.width, blocks=args.blocks, coarse_width=args.coarse_width, coarse_blocks=args.coarse_blocks, spread=args.spread,
-                    logs=args.logs, groups=args.groups, own=args.own, half=args.half)
+                    logs=args.logs, groups=args.groups, own=args.own, half=args.half, whole=args.whole)
     net = Designer(**settings)
     tools = optimisers(net, args)
     shape = lambda u: min(1, (u + 1) / 50) * 0.5 * (1 + math.cos(math.pi * u / args.updates))
     schedules = [torch.optim.lr_scheduler.LambdaLR(tool, shape) for tool in tools]
-    files, judges = sorted(args.data.glob("train-*.npz")), sorted(args.data.glob("val-*.npz"))[:args.judges]
+    files, judges = sorted(args.data.glob("train-*.npz")), sorted((args.judge_data or args.data).glob("val-*.npz"))[:args.judges]
     first, log, best, begin, average = 0, [], np.inf, time.time(), None
     last = args.output / "last.pt"
     if last.exists():
@@ -183,7 +192,10 @@ def main() -> None:
     parser.add_argument("--family", default="mixed")
     parser.add_argument("--first", type=int, default=20000)
     parser.add_argument("--count", type=int, default=600)
+    parser.add_argument("--n", type=int, default=64, help="cells per side of the materials that data makes")
+    parser.add_argument("--window", type=int, help="cells per side of a cube that is cut out of each of them")
     parser.add_argument("--data", type=Path)
+    parser.add_argument("--judge-data", type=Path, help="where the watching layouts are, if not in --data")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--updates", type=int, default=4000)
     parser.add_argument("--every", type=int, default=200)
@@ -202,6 +214,7 @@ def main() -> None:
     parser.add_argument("--groups", type=int, default=1)
     parser.add_argument("--own", type=int, default=0, help="networks for the coarse grids, one each, that also see the grid above")
     parser.add_argument("--half", action="store_true", help="layers in bfloat16")
+    parser.add_argument("--whole", action="store_true", help="a summary of the entire grid guides every block")
     parser.add_argument("--muon", type=float, default=0.0, help="step size of Muon for the middle layers, 0 for Adam everywhere")
     parser.add_argument("--hold", action="store_true", help="keep the size of the middle layers")
     args = parser.parse_args()
@@ -209,7 +222,7 @@ def main() -> None:
         return train(args)
     args.output.mkdir(parents=True, exist_ok=True)
     with ProcessPoolExecutor(args.workers) as pool:
-        list(pool.map(prepare, [(args.split, k, args.family, args.output) for k in range(args.first, args.first + args.count)]))
+        list(pool.map(prepare, [(args.split, k, args.family, args.n, args.window, args.output) for k in range(args.first, args.first + args.count)]))
 
 
 if __name__ == "__main__":
