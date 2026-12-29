@@ -252,3 +252,10 @@ Fifth round: cubes of 32 cells per side, 8 per update, 1000 updates, width 96, b
 | Windows of larger layouts, the same network | 0.930 | 0.917 | 0.912 | 0.906 | 0.907 |
 | Whole layouts, one shared network for the coarser grids | 0.955 | 0.941 | 0.909 | 0.907 | 0.909 |
 | Whole layouts, own networks, and a summary of the grid guides every block | 0.943 | 0.929 | 0.904 | 0.900 | 0.901 |
+
+Sixth round: 12000 cubes (2000 whole layouts of 32 cells per side and 10000 windows of layouts of 64), 16 per update on two cores, 1000 updates. All have width 96, own networks for the coarser grids, a summary of the grid that guides every block, bfloat16, Muon step 0.02 and seed 1.
+
+| Trial | Ratio after 250 | averaged | 500 | averaged | 750 | averaged | 1000 | averaged |
+|:--|--:|--:|--:|--:|--:|--:|--:|--:|
+| As in the fifth round (stopped after 500) | 0.923 | 0.930 | 0.901 | 0.916 | | | | |
+| Middle layers keep their size | 0.924 | 0.927 | 0.907 | 0.898 | 0.876 | 0.881 | 0.870 | 0.870 |

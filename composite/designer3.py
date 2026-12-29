@@ -132,26 +132,32 @@ def bits(cells):
 BACK = np.array([[next(i for i, u in enumerate(TURNS) if (u[TURNS[g]] == h).all()) for h in TURNS] for g in range(6)])
 
 
-def fine_turns(logs: bool):
-    """Where each turn moves the inputs and the outputs of the finest grid, as (6, channels)."""
+def grid_turns(logs: bool, coarse: bool = False):
+    """Where each turn moves the inputs and the outputs of the network of the finest grid, or of a coarse one, as (6, channels)."""
     cells = turned(bits(np.arange(8)), 2)
-    ways = np.array([[0, 0, -1], [0, 0, 1], [0, -1, 0], [0, 1, 0], [-1, 0, 0], [1, 0, 0], [0, 0, 0]])  # The order of fine_inputs.
-    moved = turned(ways, 3, -1)
-    entry = np.argsort(turned(ways, 3, -1)[0])  # The first turn changes nothing.
-    ways = entry[np.searchsorted(moved[0][entry], moved)]
-    couplings = (cells[:, :, None] * 7 + ways[:, None]).reshape(6, -1)
+    if coarse:  # The couplings to all 27 neighbours, in the order of coarse_inputs.
+        ways = np.stack(np.unravel_index(np.arange(27), (3, 3, 3)), -1) - 1
+    else:  # The order of fine_inputs.
+        ways = np.array([[0, 0, -1], [0, 0, 1], [0, -1, 0], [0, 1, 0], [-1, 0, 0], [1, 0, 0], [0, 0, 0]])
+    code = turned(ways, 3, -1)
+    entry = np.argsort(code[0])  # The first turn changes nothing.
+    ways = entry[np.searchsorted(code[0][entry], code)]
+    count = ways.shape[1]
+    couplings = (cells[:, :, None] * count + ways[:, None]).reshape(6, -1)
     number = {tuple(pair): i for i, pair in enumerate(PAIRS)}
     pairs = np.array([[number[cells[g][c], cells[g][q]] for c, q in PAIRS] for g in range(6)])
-    inputs = [couplings, 56 + pairs] + [82 + couplings] * logs
-    return np.concatenate(inputs, 1), np.concatenate([cells, 8 + cells, 16 + pairs], 1)
+    inputs = [couplings, 8 * count + pairs] + [8 * count + len(PAIRS) + couplings] * logs
+    first = [cells] if coarse else [cells, 8 + cells]
+    return np.concatenate(inputs, 1), np.concatenate([*first, 8 * len(first) + pairs], 1)
 
 
 class Alike(nn.Module):
     """A layer that treats the three axes alike. Its features come in six copies, one for each turn, and a turn of the material
     only turns the copies and trades them. place says where every number of the full layer is found among the free ones."""
 
-    def __init__(self, inputs: int, width: int, size: int = 1, moves=None):
+    def __init__(self, inputs: int, width: int, size: int = 1, moves=None, stride: int = 1):
         super().__init__()
+        self.stride = stride
         self.shape = 6 * width, inputs, size, size, size
         self.weight = nn.Parameter(torch.empty(width, *self.shape[1:]))
         self.bias = nn.Parameter(torch.zeros(width))
@@ -168,7 +174,7 @@ class Alike(nn.Module):
 
     def forward(self, x):
         weight = self.weight.reshape(-1)[self.place].view(self.shape)
-        return nn.functional.conv3d(x, weight, self.bias.repeat(6), padding=self.shape[-1] // 2)
+        return nn.functional.conv3d(x, weight, self.bias.repeat(6), self.stride, self.shape[-1] // 2 if self.stride == 1 else 0)
 
 
 class Answer(nn.Module):
@@ -211,7 +217,7 @@ class Constants(nn.Module):
 
 
 def stack(inputs: int, width: int, blocks: int, outputs: int, groups: int = 1, turns=None) -> nn.Module:
-    """turns, from fine_turns, makes a network that treats the three axes alike."""
+    """turns, from grid_turns, makes a network that treats the three axes alike."""
     if width == 0:
         return Constants(outputs)
     first = nn.Conv3d(inputs, width, 1) if turns is None else Alike(inputs, width // 6, moves=turns[0])
@@ -249,26 +255,29 @@ class Designer(nn.Module):
         own gives each of the first own coarse grids a network of its own, and passes down what was learned about the grid above:
         a cell of a coarse grid is a block of the grid above. The later grids share the last of these networks.
         whole lets a summary of the entire grid scale and shift the features of every block.
-        alike makes the network of the finest grid treat the three axes alike. Its width must be a multiple of six.
+        alike = 1 makes the network of the finest grid treat the three axes alike, 2 those of the coarse grids too. This needs
+        widths that are multiples of six.
         half computes the layers in bfloat16, which processors with matrix units (AMX) do several times faster."""
 
     def __init__(self, width: int = 32, blocks: int = 3, coarse_width: int | None = 32, coarse_blocks: int = 2,
                  spread: bool = False, logs: bool = False, groups: int = 1, own: int = 0,
-                 half: bool = False, whole: bool = False, alike: bool = False):
+                 half: bool = False, whole: bool = False, alike: int = 0):
         super().__init__()
         self.settings = dict(width=width, blocks=blocks, coarse_width=coarse_width, coarse_blocks=coarse_blocks, spread=spread,
                              logs=logs, groups=groups, own=own, half=half, whole=whole, alike=alike)
         more = [8 * 7, 8 * 27] if logs else [8 * spread] * 2
-        self.fine = stack(FINE_INPUTS + more[0], width, blocks, 16 + len(PAIRS), groups, fine_turns(logs) if alike else None)
+        self.fine = stack(FINE_INPUTS + more[0], width, blocks, 16 + len(PAIRS), groups, grid_turns(logs) if alike else None)
         self.coarse, self.above = None, None
-        coarse = lambda: stack(COARSE_INPUTS + more[1], coarse_width, coarse_blocks, 8 + len(PAIRS), 1 if own else groups)
+        coarse = lambda: stack(COARSE_INPUTS + more[1], coarse_width, coarse_blocks, 8 + len(PAIRS), 1 if own else groups,
+                               grid_turns(logs, True) if alike > 1 else None)
         if own:
             self.coarse = nn.ModuleList([coarse() for _ in range(own)])
-            self.down = nn.ModuleList([nn.Conv3d(coarse_width if k else width, coarse_width, 2, stride=2) for k in range(own)])
+            down = (lambda a, b: Alike(a, b // 6, 2, stride=2)) if alike > 1 else (lambda a, b: nn.Conv3d(a, b, 2, stride=2))
+            self.down = nn.ModuleList([down(coarse_width if k else width, coarse_width) for k in range(own)])
         elif coarse_width is not None:
             self.coarse = coarse()
         if whole:
-            self.guide = nn.ModuleList([Guide(width, blocks, alike)] + [Guide(coarse_width, coarse_blocks) for _ in range(max(own, 1))])
+            self.guide = nn.ModuleList([Guide(width, blocks, alike > 0)] + [Guide(coarse_width, coarse_blocks, alike > 1) for _ in range(max(own, 1))])
         if half:
             self.to(memory_format=torch.channels_last_3d)
         first = torch.tensor([bin(cell).count("1") % 2 == 0 for cell in range(8)])  # The colour that is smoothed first.

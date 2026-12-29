@@ -221,7 +221,7 @@ def main() -> None:
     parser.add_argument("--own", type=int, default=0, help="networks for the coarse grids, one each, that also see the grid above")
     parser.add_argument("--half", action="store_true", help="layers in bfloat16")
     parser.add_argument("--whole", action="store_true", help="a summary of the entire grid guides every block")
-    parser.add_argument("--alike", action="store_true", help="the finest grid's network treats the three axes alike")
+    parser.add_argument("--alike", type=int, default=0, help="treat the three axes alike: 1 on the finest grid, 2 on all grids")
     parser.add_argument("--muon", type=float, default=0.0, help="step size of Muon for the middle layers, 0 for Adam everywhere")
     parser.add_argument("--hold", action="store_true", help="keep the size of the middle layers")
     args = parser.parse_args()

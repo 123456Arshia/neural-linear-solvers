@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 import torch
 
-from composite.designer3 import PAIRS, SWING, TURNS, Designer, Hands, design, fine_turns
+from composite.designer3 import PAIRS, SWING, TURNS, Designer, Hands, design, grid_turns
 from composite.gradient3 import INNER, Gradient
 from composite.problems3 import make, moving_spot
 from composite.rollout3 import Matrix, fall, starts
@@ -61,7 +61,7 @@ def test_training_sees_the_same_solver(problem):
     assert np.allclose(run.apply(start[0]), out, rtol=1e-4, atol=1e-6 * np.abs(out).max())
 
 
-@pytest.mark.parametrize("form", (dict(spread=True), dict(logs=True, own=1, whole=True, width=12, alike=True)))
+@pytest.mark.parametrize("form", (dict(spread=True), dict(logs=True, own=1, whole=True, width=24, coarse_width=24, alike=2)))
 def test_the_gradient_reaches_the_network(problem, form):
     """Relaxations do not change the coarse matrices, so their gradient is exact and can be compared with differences."""
     net, spots = random_net(**form), moving_spot("train", 5, 4, N)
@@ -98,13 +98,13 @@ def test_muon_moves_every_direction_of_a_layer_by_the_same_amount():
 
 
 def test_turning_the_material_turns_the_answers():
-    net = random_net(width=12, logs=True, own=1, whole=True, alike=True)
-    inputs, outputs = fine_turns(True)
-    rng = np.random.default_rng(0)
-    x, W = torch.from_numpy(rng.uniform(0, 1, (82, 6, 6, 6))).float(), torch.from_numpy(rng.uniform(0, 1, (26, 6, 6, 6))).float()
-    relax, new = net(0, x, W)
+    net = random_net(width=12, coarse_width=12, logs=True, own=1, whole=True, alike=2)
+    rng, turn = np.random.default_rng(0), lambda v, t: v.permute(0, *(1 + t).tolist())
+    grids = [[torch.from_numpy(rng.uniform(0, 1, (count, m, m, m))).float() for count in (own, 26)] for own, m in ((82, 8), (242, 4))]
+    plain = [net(k, *given) for k, given in enumerate(grids)]
     for g, t in enumerate(TURNS):
-        order, pairs = np.argsort(inputs[g][:82]), np.argsort(outputs[g][16:] - 16)
-        turn = lambda v: v.permute(0, *(1 + t).tolist())
-        r, n = net(0, turn(x)[order], turn(W)[pairs])
-        assert torch.allclose(r, turn(relax), atol=1e-5) and torch.allclose(n, turn(new)[pairs], atol=1e-5)
+        for k, (x, W) in enumerate(grids):
+            inputs, outputs = grid_turns(True, k > 0)
+            order, pairs = np.argsort(inputs[g][:len(x)]), np.argsort(outputs[g][-26:])
+            r, n = net(k, turn(x, t)[order], turn(W, t)[pairs])
+            assert torch.allclose(r, turn(plain[k][0], t), atol=1e-5) and torch.allclose(n, turn(plain[k][1], t)[pairs], atol=1e-5)

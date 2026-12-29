@@ -68,6 +68,8 @@ At most three designs are trained. The test layouts are opened once. Every train
 
 **Third change, also before any network of design 2 was judged.** No form of the fourth round learned faster than the others, so it was stopped after 250 updates. All trials show the same slow learning, while one material alone is learned within a few hundred updates. The network needs many more different materials per hour. The fifth round therefore trains on cubes of 32 cells per side, which take an eighth of the time: whole layouts made at that size, or windows cut out of layouts of 64 cells. Their numbers start at `train` 30000 and 40000. The watching ratio is still measured on the full-size layouts `val` 100 to 111. A last part of the full training uses full-size layouts.
 
+**Sixth round of trials.** It compares layers that keep their size with layers that may grow, and networks that treat the three axes of space alike with networks that do not. If a material is turned so that its axes trade places, the best numbers of the finest grid turn with it. A network with this property built in learns from every material as if it had seen all six turned versions.
+
 ---
 
 # Version 1
