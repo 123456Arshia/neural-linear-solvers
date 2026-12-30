@@ -274,3 +274,13 @@ Sixth round: 12000 cubes (2000 whole layouts of 32 cells per side and 10000 wind
 | standard, grids that follow the material | 412 | 6.00 | 104 | 7.5% | -28.8% | 0.903 (0.843 to 0.946) | 1.220 (1.129 to 1.303) | 2 of 20 | 9.9e-09 |
 | best standard method, chosen afterwards | 431 | 4.66 | 61 | 3.3% | 0.0% | 0.965 (0.895 to 1.006) | 0.971 (0.935 to 1.000) | 4 of 20 | 9.9e-09 |
 | Design 2, random start 0 | 404 | 4.54 | 223 | 9.2% | 2.5% | 0.847 (0.822 to 0.874) | 0.896 (0.827 to 0.958) | 15 of 20 | 9.9e-09 |
+
+## Design 3 on the deciding layouts
+
+`val` 140 to 159, 100 steps, fastest of 5. Design 2 ran again in the same session, with the leaner code. Raw data: `design-3-val.json`.
+
+| Method | Iterations | Total s | Set-up ms | Fewer iterations | Less time | Ratio of iterations (95%) | Ratio of time (95%) | Faster on | Largest residual |
+|:--|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| standard | 446 | 4.05 | 58 | 0.0% | 0.0% | 1.000 (1.000 to 1.000) | 1.000 (1.000 to 1.000) | 0 of 20 | 9.9e-09 |
+| Design 3, random start 0 | 402 | 3.98 | 208 | 9.7% | 1.8% | 0.844 (0.818 to 0.873) | 0.916 (0.888 to 0.948) | 16 of 20 | 9.9e-09 |
+| Design 2, random start 0 | 404 | 3.95 | 208 | 9.2% | 2.5% | 0.847 (0.822 to 0.872) | 0.921 (0.895 to 0.948) | 18 of 20 | 9.9e-09 |

@@ -104,6 +104,14 @@ Everything else is as in design 2: widths, layers, optimiser, steps, choice of t
 
 **Judging:** `val` 140 to 159, 100 steps, medians of iterations and of total time. The machine is shared and was noisy in the last run, so every method gets 5 repeats instead of 3 and the fastest counts, for the baseline and the network alike. Work outside the conditioner that both methods share has been made leaner, also for both. If design 3 reaches 10% on both medians, random starts 1 and 2 are trained and the test is opened. If it misses either, the answer is no, by the rule approved at the start.
 
+### Design 3 missed. The answer is no
+
+*Written on 2026-12-30.*
+
+**Design 3, one network, on `val` 140 to 159** (20 layouts, 100 steps, fastest of 5): median iterations 446 → 402 (9.7% fewer), median time 4.05 → 3.98 s (1.8% less). Every solve converged. Design 2 in the same run: 9.2% and 2.5%. Both numbers miss the mark, so by the rule approved at the start the answer is no, and the test layouts stay unopened.
+
+As a geometric mean of the ratio per layout, design 3 saves 15.6% of the iterations (95% interval 12.7 to 18.2) and 8.4% of the time (5.2 to 11.2). So the networks do help on average, and a time saving of 10% on average is not excluded by this sample. The rule asks for more than that.
+
 ### The test
 
 *Written on 2026-12-29, while the first network of design 2 was in training and before it was judged.*
