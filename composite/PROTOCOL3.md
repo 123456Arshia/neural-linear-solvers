@@ -112,6 +112,10 @@ Everything else is as in design 2: widths, layers, optimiser, steps, choice of t
 
 As a geometric mean of the ratio per layout, design 3 saves 15.6% of the iterations (95% interval 12.7 to 18.2) and 8.4% of the time (5.2 to 11.2). So the networks do help on average, and a time saving of 10% on average is not excluded by this sample. The rule asks for more than that.
 
+**Problem B measured again over 100 steps:** fitted numbers save 8.9% of the iterations (10 layouts), 13.7% in the first 30 steps and 6.0% in the last 70. The earlier 19 to 22% came from 30 steps. So the choice of problem A was right, and problem B alone would already count as "room below 15%".
+
+**Control without a network:** the same numbers for every material, trained on the same cubes. After 1000 updates the watching ratio is 0.967, flat since update 100, against 0.809 for design 3.
+
 ### The test
 
 *Written on 2026-12-29, while the first network of design 2 was in training and before it was judged.*

@@ -1,70 +1,83 @@
-# 3D composites: is there room for a network?
+# A network that sets up multigrid for heat flow in 3D composites
 
-A feasibility check on validation layouts, before any long training. No test layout was opened. 64 × 64 × 64 cells, tolerance 10⁻⁸ on the true residual, one CPU thread, guess extrapolated from the last three solutions. Same material family as in 2D (`problems3.py`).
+**The answer is no.** Three network designs were trained to set the numbers of a multigrid conditioner for CG. Each had to need at least 10% fewer iterations and at least 10% less total time than the best standard method, as medians over 20 validation materials. None did. The best one needs 9.7% fewer iterations and 1.8% less total time. The test materials were never opened.
 
-**Finding: probably not enough for a 10% time saving with this design.** Even numbers tuned separately for each matrix save about 11% of the iterations on average. A trained network reached about 2.5%.
+The networks do help on average: about 16% fewer iterations and 8% less time as geometric means. That gain is real but small. There is little more to win: numbers fitted to one material at a time save only 17% of the iterations over a whole simulation.
 
-## Why 3D
+The rules, with every change and its date, are in `PROTOCOL3.md`. All tuning and trials are in `results/three/tuning.md`.
 
-In 2D a reused sparse Cholesky factorisation (CHOLMOD) beats both multigrid and the learned multigrid. Validation layouts from number 500, medians, 100 steps scaled up from 40, 24 and 16 measured steps:
+## Main result
 
-| Grid | Layouts | Cholesky | Baseline multigrid | Learned multigrid by trial |
-|:--|--:|--:|--:|--:|
-| 256 × 256 | 12 | 0.41 s | 1.01 s | 1.00 s |
-| 512 × 512 | 6 | 2.9 s | 4.5 s | 4.6 s |
-| 1024 × 1024 | 3 | 22.7 s | 20.5 s | 20.7 s |
+20 validation layouts (`val` 140 to 159), 100 time steps each, residual 10⁻⁸, one CPU thread, timed alone. The network's running time is included. Every solve converged. The rule looks at the two columns of medians.
 
-In 3D it does not. One 64³ layout took 80 s to factorise and 0.3 s per solve.
+| Method | Median iterations | Fewer | Median time | Less | Iterations, geometric mean (95%) | Time, geometric mean (95%) | Faster on |
+|:--|--:|--:|--:|--:|:--|:--|--:|
+| Standard method | 446 | | 4.05 s | | 1 | 1 | |
+| Design 1* | 412 | 7.4% | 3.95 s | 4.0% | 0.904 (0.889 to 0.920) | 0.942 (0.918 to 0.965) | 17 of 20 |
+| Design 2 | 404 | 9.2% | 3.95 s | 2.5% | 0.847 (0.822 to 0.872) | 0.921 (0.895 to 0.948) | 18 of 20 |
+| Design 3 | 402 | 9.7% | 3.98 s | 1.8% | 0.844 (0.818 to 0.873) | 0.916 (0.888 to 0.948) | 16 of 20 |
+| Control: the same numbers for every material* | 432 | 3.1% | 3.97 s | 1.0% | 0.974 (0.966 to 0.981) | 0.993 (0.972 to 1.016) | 12 of 20 |
 
-## Standard conditioners in 3D
+\* Design 1 and the control were timed in runs of their own and are compared with the standard method of the same run. They gave the standard method 4.11 s and 4.01 s. An earlier, noisier run of design 2 gave the same medians, 9.2% and 2.5% (`results/three/tuning.md`).
 
-15 validation layouts, 4 time steps each after 3 warm-up steps, totals scaled to 100 steps. Timings on this shared machine varied: the box multigrid took 9.8 ms per iteration in one quiet run and 13.9 ms in this one.
+The control has no network. Its small gain shows that the networks do learn something about each material.
 
-| Conditioner for CG | Iterations per step, median | ms per iteration | Set-up ms | 100 steps, s |
-|:--|--:|--:|--:|--:|
-| hypre PFMG, red-black Gauss-Seidel | 14.0 | 7.2 | 8 | 10.2 |
-| our box multigrid, V-cycle | 10.0 | 13.9 | 168 | 14.9 |
-| our box multigrid, W-cycle from grid 3 | 9.5 | 15.5 | 168 | 15.2 |
-| hypre BoomerAMG, threshold 0.25 | 6.8 | 32.0 | 587 | 23.4 |
+Why the time saving is about half of the iteration saving: looking at a material costs the network about 150 ms, or 3.7% of a simulation, and a part of each time step does not depend on the number of iterations.
 
-A second run on the same layouts, with the machine quieter and 3 time steps each, gave PFMG 8.9 s, our V-cycle 10.5 s, our W-cycle 10.4 s and BoomerAMG 18.1 s (`results/three/hypre-second-run.md`). PFMG was fastest both times. Our code has since become faster than PFMG, see the last section.
+## The problem
 
-On the three fibre layouts (first run) PFMG needs 63 to 79 iterations and the box multigrid 19 to 37, against 7 to 9 for BoomerAMG.
+Backward Euler for heat flow in a cube of 64 × 64 × 64 cells. The conductivity jumps by a factor of 10² to 10⁶ between materials. There are five patterns: spheres, fibres, laminates, grains and blobs. A hot spot moves through the cube. The matrix stays the same for all 100 steps.
 
-## Room for a network
+The moving source matters. If the source stays in place and swings smoothly, the last solutions predict the next one, and a standard projection removes about two thirds of the iterations. The earlier studies in this folder missed that.
 
-The network would choose all interpolation factors and relaxations of the box V-cycle, as in 2D. `ceiling3.py` tunes the same numbers freely for each matrix on random errors, and scores them on errors from real simulations.
+## The method to beat
 
-| | Matrices | Fewer iterations, mean | median | range |
-|:--|--:|--:|--:|--:|
-| tuned per matrix, 32³ windows | 18 | 11% | 8% | 1% to 27% |
-| tuned per matrix, whole 64³ layouts | 2 | 12% | | 10% and 15% |
-| trained network (400 steps, 1,200 windows), validation windows | 40 | 2.5% | 1.9% | −3% to 12% |
-| the same network on 40 of its training windows | 40 | 3.2% | 1.9% | −1% to 25% |
+CG with our own box multigrid as the conditioner: two smoothing passes on the finest grid with relaxations 0.8, 1.15, 1.3 and 0.9, a V-cycle that becomes a W-cycle from the third grid, float32 inside the conditioner, and a first guess extrapolated from the last three solutions. It was tuned on training layouts in six rounds.
 
-The savings are predicted from the convergence rate over 8 CG steps, not from timed simulations. Tuning by gradient descent may miss better numbers, so 11% is what was reached, not a proven bound. The network does no better on its own training windows, so more data alone would not help. A larger network or longer training might.
+It is faster than hypre on the same time steps (`val` 140 to 149, first 20 steps, scaled to 100):
 
-## Before the long training
-
-Short trials on 32³ windows, batch 4, checked on 40 validation windows. The number is the error factor per CG step, lower is better, and the standard recipe gives 0.1753.
-
-| Variant | After 100 steps | After 200 |
+| Conditioner for CG | Iterations per step | Seconds for 100 steps |
 |:--|--:|--:|
-| 68 constants, no network | 0.1725 | 0.1720 |
-| medium network, four times the learning rate | 0.1719 | stopped at 150: 0.1721 |
-| large network | 0.1709 | 0.1710 |
-| medium network, W-cycle from grid 3 (standard recipe: 0.1655) | 0.1640 | stopped |
+| Ours | 6.3 | 6.1 |
+| hypre PFMG | 16.4 | 10.6 |
+| hypre BoomerAMG, threshold 0.25 | 6.5 | 17.8 |
+| hypre BoomerAMG, threshold 0.5 | 6.4 | 18.9 |
 
-So after a short training the networks do little more than a few tuned constants. They can learn more than that: trained on three fixed validation windows for 75 steps, the large network cut the predicted iterations by 22%, 5% and 5%, and the medium one by 17%, 4% and 4%. That shows capacity, not generalisation. The large network also costs more to run, about 440 ms per matrix against 170 to 190 ms. The long run therefore trains both sizes on blocks, keeps the one with the lower total time, and continues it on whole layouts.
+The first steps need more iterations than later ones, so these seconds are higher than in the main table.
 
-### The standard box multigrid is now the one to beat
+## The networks
 
-Our box multigrid was rewritten to skip zero weights and to merge the loops of CG. Its iterations did not change. The table compares the old code, the new code and hypre PFMG on 15 validation layouts of 64³. For each layout the three took turns three times, and the fastest turn counts. Each turn solves 4 steps after 3 warm-up steps, scaled to 100 (`results/three/faster-box.md`).
+A network looks at a material once. It sets a relaxation for every cell and a factor for every interpolation weight, on all grids. CG converges for any answer, because the conditioner stays symmetric and positive definite. An iteration costs the same as with the standard method. Training goes backwards through real CG runs with exact, hand-written gradients.
 
-| Conditioner for CG | Iterations per step | ms per iteration | Set-up ms | 100 steps, s |
-|:--|--:|--:|--:|--:|
-| box, W from grid 3, before | 9.5 | 12.7 | 142 | 12.7 |
-| box, W from grid 3, now | 9.5 | 9.2 | 135 | 9.1 |
-| hypre PFMG, red-black Gauss-Seidel | 14.0 | 7.1 | 8 | 10.3 |
+| Design | What changed |
+|:--|:--|
+| 1 | Small convolutional network, trained on full-size layouts |
+| 2 | Wider, inputs on a log scale, own networks per grid, the finest one treats the three axes alike, trained on 12,000 small cubes |
+| 3 | All grids treat the axes alike, training solves from all 100 steps instead of the first 25, 1.5 times as many updates |
 
-The new code is faster than PFMG on 13 of the 15 layouts, and by 30% in the geometric mean, mostly because PFMG needs 60 to 80 iterations on fibres. The baseline for the trained network is therefore the new box W-cycle, unless the second machine says otherwise.
+Design 3 is about level with design 2, although it had more training and better matched data. On 40 new layouts design 2 did as well as on its training layouts, so it does not overfit.
+
+## How much is possible
+
+All numbers of the conditioner were fitted to one material at a time, with solves from the whole simulation, on 10 training layouts each.
+
+| | Iterations saved over 100 steps | First 30 steps | Last 70 steps |
+|:--|--:|--:|--:|
+| Mixed materials | 17% | 23% | 14% |
+| Fibres, with coarse grids that follow the material | 9% | 14% | 6% |
+
+For every mixed layout, the best of two fits and three networks saves 19%. After the network's running time that leaves about 15% of total time. A fit is the best that was found, not a proven limit.
+
+**A mistake that was corrected:** the room was first given as 26% for the mixed materials. That was measured on 30 time steps only and then used for 100. Fibres looked like 19 to 22% for the same reason.
+
+## Limits
+
+- One random start per design. Three were planned only for a design that passed.
+- 20 validation layouts, seen three times. The median of 20 very different materials is a coarse measure. An average time saving of 10% is not excluded by the interval of design 3, but its best estimate is 8%.
+- Made-up materials on regular grids, one processor, one thread. The network's running time relies on the matrix units (AMX) of this processor. Without them the set-up of design 3 takes about 690 ms instead of 210 ms, and by our estimate the network is then no faster than the standard method.
+- The solves stop after whole iterations. Many late steps need only three or four, so savings below one iteration are lost.
+- The idea of learning the parts of multigrid is not new.
+
+## What a paper can say
+
+A careful negative result: against a well-tuned multigrid CG, with total time as the measure, learned multigrid numbers bring about 8% on these problems, and even numbers fitted to each material bring little more. Earlier savings in this project (18.5% of the iterations and 9.3% of the time in 2D) came from a baseline that lacked standard tricks, and must not be quoted.
