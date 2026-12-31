@@ -4,11 +4,15 @@
 
 Let k(x) be the conductivity on the unit cube, scaled so that its largest value is 1, and u the temperature. The heat equation is
 
-$$\partial_t u = \nabla\cdot(k\nabla u) + q(x,t).$$
+```math
+\partial_t u = \nabla\cdot(k\nabla u) + q(x,t).
+```
 
 Backward Euler in time and seven-point finite volumes on 64³ cells give one linear system per time step:
 
-$$A u_t = b_t,\qquad A = I + \Delta t\,L,\qquad b_t = u_{t-1} + \Delta t\,s + q_t .$$
+```math
+A u_t = b_t,\qquad A = I + \Delta t\,L,\qquad b_t = u_{t-1} + \Delta t\,s + q_t .
+```
 
 Here L is the discrete diffusion operator, s holds the temperatures of the held sides, and q_t is the heat that the source adds in step t. The conductivity between two cells is the harmonic mean of their values. A is symmetric positive definite and stays the same for all 100 steps.
 
