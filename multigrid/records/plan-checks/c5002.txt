@@ -1,0 +1,3 @@
+5002 laminate {'two': 6.2, 'twice_on_grid2': 6.2, 'coarse_exact': 6.2, 'fine_free': 5.2, 'both': 5.0}
+5003 grains {'two': 5.8, 'twice_on_grid2': 5.6, 'coarse_exact': 5.6, 'fine_free': 4.8, 'both': 4.4}
+5013 grains {'two': 12.4, 'twice_on_grid2': 8.6, 'coarse_exact': 6.2, 'fine_free': 12.0, 'both': 5.2}

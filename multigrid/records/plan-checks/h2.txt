@@ -1,0 +1,2 @@
+laminate 3.4 -1.8 {'num': 2, 'one': 10.0, 'two': 7.5, 'four': 7.0, 'coarse_exact': 5.5, 'low': [0.601, 0.609, 0.666, 0.672, 0.679], 'two+deflate4': 7.0, 'two+deflate16': 6.0, 'two+deflate32': 6.0}
+blobs 4.0 -1.5 {'num': 9, 'one': 12.0, 'two': 9.0, 'four': 9.0, 'coarse_exact': 7.5, 'low': [0.362, 0.419, 0.431, 0.459, 0.475], 'two+deflate4': 9.0, 'two+deflate16': 8.0, 'two+deflate32': 8.0}

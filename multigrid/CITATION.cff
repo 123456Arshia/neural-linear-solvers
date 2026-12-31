@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "Please cite this repository when you use the study, its code or its measurements."
+title: "Can a neural network set up multigrid faster than a well-tuned standard method? Heat flow in 3D composites"
+type: software
+authors:
+  - given-names: Arshia
+    family-names: Taghavinejad
+    affiliation: "Amirkabir University of Technology, Tehran"
+repository-code: "https://github.com/123456Arshia/learned-multigrid-composites"
+date-released: "2026-12-31"
+keywords:
+  - multigrid
+  - conjugate gradient
+  - preconditioning
+  - heat equation
+  - composite materials
+  - negative result

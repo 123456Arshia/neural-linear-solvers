@@ -1,0 +1,2 @@
+fibres 4.9 -0.6 {'num': 6, 'one': 21.5, 'two': 19.0, 'four': 18.0, 'coarse_exact': 12.0, 'low': [0.018, 0.105, 0.23, 0.243, 0.27], 'two+deflate4': 12.5, 'two+deflate16': 9.5, 'two+deflate32': 9.5}
+fibres 4.1 -1.0 {'num': 21, 'one': 28.5, 'two': 26.5, 'four': 23.5, 'coarse_exact': 19.0, 'low': [0.039, 0.071, 0.08, 0.084, 0.128], 'two+deflate4': 19.5, 'two+deflate16': 13.0, 'two+deflate32': 12.0}
