@@ -18,7 +18,7 @@ The study compares the time to a verified solution from a guarded neural start a
 
 ## Check the evidence and build the PDF
 
-Run these checks from the repository root with Python 3.10 or later. They read the archive offline and require only the standard library.
+The original report calls `warm-starts/` the repository root. Run these checks from `warm-starts/` with Python 3.10 or later. They read the archive offline and require only the standard library.
 
 ```sh
 python3 -I -B -S verify.py
@@ -27,7 +27,7 @@ python3 -I -B -S scripts/sensitivity.py --check
 python3 -B -S -m scripts.benchmark_view --check
 ```
 
-The [table fragments](tables/) and [vector figures](figures/) are included. To regenerate them, run `python3 scripts/report_tables.py` and `python3 -m scripts.benchmark_view` from the repository root with the [Python dependencies](../requirements.txt) installed. The latter also rewrites the offline viewer. Plotting libraries can encode equivalent graphics differently.
+The [table fragments](tables/) and [vector figures](figures/) are included. To regenerate them, run `python3 scripts/report_tables.py` and `python3 -m scripts.benchmark_view` from `warm-starts/` with the [Python dependencies](../requirements.txt) installed. The latter also rewrites the offline viewer. Plotting libraries can encode equivalent graphics differently.
 
 The following shell commands build a separate copy in `tmp/report/` using pdfLaTeX with the New PX fonts. Two passes resolve the bookmarks. The reference build used TeX Live 2025 and a fixed date. Different TeX installations may produce different PDF bytes.
 
@@ -43,4 +43,4 @@ mkdir -p tmp/report
 )
 ```
 
-For fresh CPU measurements, see the [repository overview](../README.md) and [experiment runner](../rerun.py). Repeating the evaluation uses the supplied weights. The original training split and random state are unavailable.
+For fresh CPU measurements, see the [warm-start overview](../README.md) and [experiment runner](../rerun.py). Repeating the evaluation uses the supplied weights. The original training split and random state are unavailable.

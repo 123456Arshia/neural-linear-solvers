@@ -13,6 +13,7 @@ from datasets import build_dataset, pde_operators as pde
 from datasets.make_manifest import iter_samples, write_jsonl
 from eval import phase2 as evaluation
 from models import starts
+from scripts import kaggle_phase2
 from train import phase2 as training
 
 
@@ -176,11 +177,23 @@ class NotebookTests(unittest.TestCase):
         self.assertFalse(any(c["outputs"] for c in cells))
         for name, text in source.items():
             compile(text, name, "exec")
-        self.assertRegex(source["setup"], r'COMMIT = "[0-9a-f]{40}"')
+        self.assertIn('COMMIT = "d657da7e38345e3a330f2419b2450476a20e2bf5"', source["setup"])
+        self.assertIn('Path("/content/drive/MyDrive/NLA_NN Phase 2")', source["setup"])
         self.assertIn(f"else {training.STEPS}\n", source["setup"])
         self.assertIn(f"else {json.dumps(list(starts.NETWORKS))}\n", source["setup"])
         runs = sum(len(training.losses_for(name)) for name in starts.NETWORKS)
         self.assertEqual(runs, 2 * len(starts.NETWORKS) + 2)  # The count that Step 4 waits for.
+
+    def test_kaggle_uses_the_selected_revision_layout(self):
+        with tempfile.TemporaryDirectory() as folder:
+            checkout = Path(folder)
+            with self.assertRaises(FileNotFoundError):
+                kaggle_phase2.project_directory(checkout)
+            for project in (checkout, checkout / "warm-starts"):
+                (project / "train").mkdir(parents=True)
+                (project / "train/phase2.py").touch()
+                (project / "requirements-research.txt").touch()
+                self.assertEqual(kaggle_phase2.project_directory(checkout), project)
 
 
 class EndToEndTests(unittest.TestCase):

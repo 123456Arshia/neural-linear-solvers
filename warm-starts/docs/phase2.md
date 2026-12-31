@@ -4,7 +4,7 @@
 
 Find out whether properly trained networks give useful starting guesses at all, before spending money on every problem type. This is a trial, not a result for the paper. Poisson on a rectangle can be solved directly with a fast sine transform, so no network can be the best method here. The trial tests the networks, the training losses and the pipeline.
 
-**Run it with [the notebook](../notebooks/Phase2_Colab.ipynb): [open it in Colab](https://colab.research.google.com/github/123456Arshia/NLA_NN/blob/main/notebooks/Phase2_Colab.ipynb).**
+[View the notebook](../notebooks/Phase2_Colab.ipynb) or [open it in Colab](https://colab.research.google.com/github/123456Arshia/neural-linear-solvers/blob/main/warm-starts/notebooks/Phase2_Colab.ipynb). Colab checks out the original [Phase 2 revision](https://github.com/123456Arshia/neural-linear-solvers/commit/d657da7e38345e3a330f2419b2450476a20e2bf5) in its own directory. At that revision the training code was at the top level. Existing runs resume from the same `My Drive/NLA_NN Phase 2` folder.
 
 ## Plan
 
@@ -52,6 +52,8 @@ The last two put the solver inside training. They use `energy` for the first hal
 
 ## Reproduce without Colab
 
+Run the following commands from `warm-starts/`.
+
 ```bash
 pip install -r requirements-research.txt
 python -m datasets.build_dataset --output dataset_phase2 --profile full --families poisson --no-real
@@ -61,3 +63,7 @@ python -m eval.phase2 --data dataset_phase2 --runs runs/phase2
 ```
 
 Repeat a training command after an interruption and it continues where it stopped.
+
+## Run on Kaggle
+
+The [Kaggle script](../scripts/kaggle_phase2.py) defaults to a quick test on `main`. Set `SETTINGS["commit"]` to a fixed revision for a resumable study. The script checks both `warm-starts/` and the original top-level layout after checkout. To use another clone or mirror, set `NLANN_SOURCE` to its path or URL. Attach the previous output as input to resume with the same commit and mode.

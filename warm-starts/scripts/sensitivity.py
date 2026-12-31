@@ -110,7 +110,7 @@ The [conditioning sweep](../eval/experiment_cases.py) shifts a single weighted p
 
 ## Reproduce the analysis
 
-Run `python3 -I -B -S scripts/sensitivity.py --check` from the repository root. Omit `--check` to regenerate this page and the CSV. The [script](../scripts/sensitivity.py) uses the [archived trial audit](../scripts/verify_results.py) and checks the two runs for matching initial and proposed relative residuals within a relative tolerance of 10⁻¹⁰.
+Run `python3 -I -B -S scripts/sensitivity.py --check` from `warm-starts/`. Omit `--check` to regenerate this page and the CSV. The [script](../scripts/sensitivity.py) uses the [archived trial audit](../scripts/verify_results.py) and checks the two runs for matching initial and proposed relative residuals within a relative tolerance of 10⁻¹⁰.
 
 In the CSV, `accepted` records the guard decision. The time columns are medians in milliseconds. For `prediction_ms`, graph construction and inference times are added within each repeat before taking the median. Dividing by the Jacobi total gives a lower bound on the guarded runtime ratio. See [timing and guard results](verified_results.md) for the raw records and benchmark protocol.
 """

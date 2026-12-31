@@ -1,6 +1,6 @@
 # Checks behind the network plan, 2026-12-27
 
-Short checks on training layouts 5000 to 5014, plus eight validation layouts for the hard fibre case (`hard.py`). No training, no test layout. 64 x 64 x 64, residual 1e-8, one CPU thread. Run from the repo root with PYTHONPATH=. (`bounds.py`, `timed.py`, `parts.py`, `sweeps.py`, `hard.py`, `coarse.py`, `two.py`; outputs in the .txt files: b, t-, s, h, c, two).
+Short checks on training layouts 5000 to 5014, plus eight validation layouts for the hard fibre case (`hard.py`). No training, no test layout. 64 x 64 x 64, residual 1e-8, one CPU thread. Run from the `multigrid/` folder with `PYTHONPATH=.` (`bounds.py`, `timed.py`, `parts.py`, `sweeps.py`, `hard.py`, `coarse.py`, `two.py`; outputs in the .txt files: b, t-, s, h, c, two).
 
 - Projection on earlier solutions, current test, 100 steps, 4 layouts: 616, 620, 630, 687 iterations fall to 203, 206, 218, 215. Python prototype, so its time is not meaningful.
 - The same with a moving heat source: 894, 968, 1056, 822 fall only to 770, 943, 961, 768.

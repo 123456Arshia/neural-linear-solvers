@@ -26,4 +26,4 @@ On Bai/cdde2 at 12 steps and restart 50, the neural residual was smaller than Ja
 
 [Settings](settings.json) · [Matrix identifiers](matrices.json) · [Completion record](complete.json) · [Raw trials](trials.csv) · [Policy comparisons](policies.csv)
 
-Run `python3 -I -B -S verify.py` from the repository root. It checks file digests and the complete trial grid, then reconstructs both tables from the four starting vectors' recorded outcomes. Policy comparisons simulate changes in the acceptance rule using already recorded outcomes. They cannot establish runtimes for an alternative guard. See the [reproduction guide](../../REPRODUCING.md).
+Run `python3 -I -B -S verify.py` from `warm-starts/`. It checks file digests and the complete trial grid, then reconstructs both tables from the four starting vectors' recorded outcomes. Policy comparisons simulate changes in the acceptance rule using already recorded outcomes. They cannot establish runtimes for an alternative guard. See the [reproduction guide](../../REPRODUCING.md).

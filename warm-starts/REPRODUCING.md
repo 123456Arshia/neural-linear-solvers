@@ -1,6 +1,6 @@
 # Reproducing the CPU study
 
-Use the repository root as the working directory. Two workflows answer different questions. The first checks calculations on the recorded trials. The second runs the solver and creates new measurements on your computer.
+Run `cd warm-starts` from the top of the combined repository. Stay in that directory for every command below. The first workflow checks calculations on the recorded trials. The second runs the solver and creates new measurements on your computer.
 
 ## Verify the archived results
 

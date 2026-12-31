@@ -1,6 +1,6 @@
 """Verify the two archived CPU pilots and print paired results as JSON.
 
-Run from the repository root with python -m eval.audit_pilot. No model loading,
+Run from `warm-starts/` with python -m eval.audit_pilot. No model loading,
 matrix downloads or third-party packages are needed. RHS indices are zero-based.
 """
 from __future__ import annotations

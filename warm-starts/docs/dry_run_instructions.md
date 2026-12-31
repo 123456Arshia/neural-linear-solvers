@@ -5,8 +5,8 @@ creation using a small dataset.
 
 ## 1. Environment
 
-Use the [project environment](../README.md#quick-start) and run from the
-repository root. Choose a fresh dataset directory for each run.
+Use the [project environment](../README.md#quick-start) and run from
+`warm-starts/`. Choose a fresh dataset directory for each run.
 
 ## 2. Execute the dry run
 

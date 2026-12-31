@@ -31,7 +31,9 @@ These measurements describe a single frozen model, CPU implementation and matrix
 
 ## Quick start
 
-**Check the evidence offline.** From the repository root, Python 3.10 or later can verify the saved measurements without installing packages, loading the model or downloading matrices.
+Run `cd warm-starts` from the top of the combined repository. Use this directory for all commands in the warm-start guides and for any reference to the repository root in the original report.
+
+**Check the evidence offline.** Python 3.10 or later can verify the saved measurements without installing packages, loading the model or downloading matrices.
 
 ```bash
 python3 -I -B -S verify.py

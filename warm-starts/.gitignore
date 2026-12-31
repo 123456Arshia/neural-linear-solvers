@@ -10,6 +10,7 @@ venv/
 
 # Generated datasets, caches and training outputs
 /dataset_root/
+/dataset_phase2/
 /cache/
 /checkpoints/
 /checkpoints_test/

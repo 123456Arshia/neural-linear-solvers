@@ -55,4 +55,4 @@ The last five columns count GMRES iterations. The control uses the known solutio
 
 Checkpoint SHA-256 `3703f0b4dbfac78bcdb37c177bb75f5799d5ee75676ce9d1c5f7e73f8a55c1dc`
 
-Run `python scripts/verify_results.py --check` from the repository root to verify this page directly from the rows. The [audit](../scripts/verify_results.py) uses the Python standard library and runs no solves. These comparisons describe one checkpoint and the measured CPU workloads.
+Run `python scripts/verify_results.py --check` from `warm-starts/` to verify this page directly from the rows. The [audit](../scripts/verify_results.py) uses the Python standard library and runs no solves. These comparisons describe one checkpoint and the measured CPU workloads.

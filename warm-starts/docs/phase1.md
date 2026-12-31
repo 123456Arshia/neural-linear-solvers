@@ -43,7 +43,7 @@ Costs and iteration counts are fitted on 32², 48² and 64² grids, then used to
 
 ### Reproduce
 
-Install [the extra package](../requirements-research.txt), then run:
+From `warm-starts/`, install [the research requirements](../requirements-research.txt) and run the following commands.
 
 ```bash
 python -m eval.error_study --split heldout --output reports/phase1/heldout.csv

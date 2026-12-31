@@ -20,7 +20,7 @@ The data identify a sensitivity to the execution environment. Multiple factors c
 
 ## Verify the comparison
 
-With the [benchmark environment](../README.md#quick-start) installed, run this command from the repository root.
+With the [benchmark environment](../README.md#quick-start) installed, run this command from `warm-starts/`.
 
 ```bash
 python -B validation/compare.py --check

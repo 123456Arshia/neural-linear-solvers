@@ -20,14 +20,24 @@ START = time.time()
 WORK = Path(os.environ.get("NLANN_WORK", "/kaggle/working"))
 INPUT = Path(os.environ.get("NLANN_INPUT", "/kaggle/input"))
 TEMPORARY = Path(os.environ.get("NLANN_TEMPORARY", "/tmp/nlann"))
-SOURCE = os.environ.get("NLANN_SOURCE", "https://github.com/123456Arshia/NLA_NN")
-REPO, DATA, OUT = TEMPORARY / "code", TEMPORARY / "data", WORK / "phase2"
+SOURCE = os.environ.get("NLANN_SOURCE", "https://github.com/123456Arshia/neural-linear-solvers")
+CHECKOUT, DATA, OUT = TEMPORARY / "code", TEMPORARY / "data", WORK / "phase2"
 QUICK = SETTINGS["quick"]
 STEPS = 40 if QUICK else 6000
 NETWORKS = ["local_8", "unet"] if QUICK else ["local_8", "local_32", "local_128", "multiscale", "unet", "fourier"]
 
 
-def run(*command, cwd=REPO):
+def project_directory(checkout: Path) -> Path:
+    """Locate Phase 2 after checking out either the combined or the original revision."""
+    for directory in (checkout / "warm-starts", checkout):
+        if (directory / "train/phase2.py").is_file() and (directory / "requirements-research.txt").is_file():
+            return directory
+    raise FileNotFoundError(f"Phase 2 training files are missing from {checkout} and its warm-starts directory.")
+
+
+def run(*command, cwd=None):
+    if cwd is None:
+        cwd = project_directory(CHECKOUT)
     print("$", " ".join(str(part) for part in command[-12:]), flush=True)
     subprocess.run([str(part) for part in command], cwd=cwd, check=True)
 
@@ -48,8 +58,8 @@ def stage(name: str, needed: int) -> bool:
 def main() -> None:
     TEMPORARY.mkdir(parents=True, exist_ok=True)
     WORK.mkdir(parents=True, exist_ok=True)
-    run("git", "clone", "--quiet", SOURCE, REPO, cwd=TEMPORARY)
-    run("git", "checkout", "--quiet", SETTINGS["commit"])
+    run("git", "clone", "--quiet", "--no-checkout", SOURCE, CHECKOUT, cwd=TEMPORARY)
+    run("git", "checkout", "--quiet", SETTINGS["commit"], cwd=CHECKOUT)
     run(sys.executable, "-m", "pip", "install", "--quiet", "-r", "requirements-research.txt")
 
     import torch

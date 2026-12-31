@@ -9,8 +9,8 @@ unavailable. The following exercise trains a **new** model on a tiny synthetic
 dataset to check the pipeline. Its scores are separate from the reported
 benchmark.
 
-Use the [repository environment](../README.md) and run from the repository
-root. Start with empty output directories. Existing samples can change the
+Use the [warm-start environment](../README.md#quick-start) and run from
+`warm-starts/`. Start with empty output directories. Existing samples can change the
 split, and repeated training can replace logs and checkpoints.
 
 ## 1. Build an offline fixture

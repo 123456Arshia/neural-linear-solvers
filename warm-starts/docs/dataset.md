@@ -4,6 +4,8 @@ One collection of linear systems *Ax = b* for training and testing any network t
 
 ## Build it
 
+From `warm-starts/`, run the following command.
+
 ```bash
 python -m datasets.build_dataset --output dataset_root --profile standard
 ```

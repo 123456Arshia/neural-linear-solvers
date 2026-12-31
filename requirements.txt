@@ -1,0 +1,4 @@
+# Numerical tests and analysis for both studies.
+# The optional historical timing experiment has its own environment.
+-r warm-starts/requirements-research.txt
+-r multigrid/requirements.txt

@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "Please cite this software and the relevant study when using the code or measurements."
+title: "Neural Linear Solvers: Warm Starts and Learned Multigrid for Sparse Systems"
+type: software
+authors:
+  - given-names: Arshia
+    family-names: Taghavinejad
+repository-code: "https://github.com/123456Arshia/neural-linear-solvers"
+keywords:
+  - sparse linear systems
+  - numerical linear algebra
+  - neural warm starts
+  - conjugate gradient
+  - GMRES
+  - multigrid
+  - preconditioning

@@ -1,6 +1,6 @@
 """Build the GitHub figure and an offline, self-contained results explorer.
 
-Run from the repository root with python -m scripts.benchmark_view [--check].
+Run from `warm-starts/` with python -m scripts.benchmark_view [--check].
 Checks use the standard library. Rendering uses Matplotlib and no new timings.
 """
 from __future__ import annotations

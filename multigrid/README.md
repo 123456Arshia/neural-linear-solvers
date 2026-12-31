@@ -4,7 +4,7 @@
 
 [Full results](composite/THREE_D.md) · [Rules fixed before training](composite/PROTOCOL3.md) · [Method](docs/METHOD.md) · [How to reproduce](REPRODUCING.md) · [Raw records](records/)
 
-A simulation of heat flow in a composite material solves one large sparse linear system per time step, and all steps share one matrix. A network that looks at the material once could choose better numbers for the multigrid preconditioner, and every later step would profit. This repository tests whether that saves **total time**, with the network's own running time included, against a standard method that was tuned first.
+A simulation of heat flow in a composite material solves one large sparse linear system per time step, and all steps share one matrix. A network that looks at the material once could choose better numbers for the multigrid preconditioner, and every later step would profit. This study tests whether that saves **total time**, with the network's own running time included, against a standard method that was tuned first.
 
 **The answer is no, by a rule fixed before training.** "Yes" needed at least 10% fewer iterations and at least 10% less total time, both as changes of the median over 20 validation materials. Three network designs were trained. The last one reached 9.7% and 1.8%.
 
@@ -58,7 +58,7 @@ Conjugate gradient (CG) with a box multigrid preconditioner, tuned in six rounds
 | 3 | Can a network set up multigrid for 2D composites? | No. **The savings measured there are withdrawn**, because the standard method lacked known tricks | [`composite/RESULTS.md`](composite/RESULTS.md) |
 | 4 | The same in 3D, with a moving heat source and a stronger standard method? | No, as reported above | [`composite/THREE_D.md`](composite/THREE_D.md) |
 
-## What is in the repository
+## Files in this directory
 
 | Folder | Content |
 |:--|:--|
@@ -72,14 +72,17 @@ Conjugate gradient (CG) with a box multigrid preconditioner, tuned in six rounds
 
 ## Quick start
 
+Start at the root of the combined repository. The analysis regenerates the two figures in `analysis/figures/`.
+
 ```bash
-pip install -r requirements.txt
+cd multigrid
+python -m pip install -r requirements.txt
 python analysis/tables_and_figures.py    # the numbers above, from the raw records, in seconds
 python -m pytest composite heat          # 155 tests, a few minutes
 ```
 
-The [reproduction guide](REPRODUCING.md) also covers new timings and training. To run it in a browser, use the [Colab notebook](https://colab.research.google.com/github/123456Arshia/learned-multigrid-composites/blob/main/notebooks/Reproduce_Colab.ipynb).
+The [reproduction guide](REPRODUCING.md) also covers new timings and training. To run it in a browser, use the [Colab notebook](https://colab.research.google.com/github/123456Arshia/neural-linear-solvers/blob/main/multigrid/notebooks/Reproduce_Colab.ipynb).
 
-The rules in `PROTOCOL3.md` carry the dates on which they were written. This repository was assembled after the study ended, so its commit history does not show those dates.
+The [3D protocol](composite/PROTOCOL3.md) records when each rule was written. The original multigrid repository was assembled after the study ended.
 
 This work has not been peer reviewed. To cite it, see [CITATION.cff](CITATION.cff).

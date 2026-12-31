@@ -62,10 +62,11 @@ A small network (width 16, 660,000 weights) was trained for 3,000 steps on 2,100
 
 ## Use
 
-Full training: open [the Colab notebook](https://colab.research.google.com/github/123456Arshia/learned-multigrid-composites/blob/main/notebooks/Heat_Warm_Start_Colab.ipynb). Or, from the repository root:
+For full training, open [the Colab notebook](https://colab.research.google.com/github/123456Arshia/neural-linear-solvers/blob/main/multigrid/notebooks/Heat_Warm_Start_Colab.ipynb). To rerun the pilot locally, start at the repository root.
 
 ```bash
-pip install torch numpy scipy pyamg cvxopt
+cd multigrid
+python -m pip install -r requirements.txt
 python -m pytest heat
 python -m heat.dataset --output data/heat --train 700 --val 60
 python -m heat.train --data data/heat --output runs/pilot --width 16 --steps 3000 --every 250

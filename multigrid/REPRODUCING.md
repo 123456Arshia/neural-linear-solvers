@@ -1,9 +1,10 @@
 # Reproducing the study
 
-Run every command from the root of the repository. The 3D code uses one CPU thread per process, so set this first:
+Start at the repository root and stay in `multigrid/` after the first command. The 3D code uses one CPU thread per process.
 
 ```bash
-pip install -r requirements.txt
+cd multigrid
+python -m pip install -r requirements.txt
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 ```
 
@@ -15,7 +16,7 @@ Iteration counts should come out the same or very close on other machines. Times
 python analysis/tables_and_figures.py
 ```
 
-This recomputes the main table, the room for a network, the comparison with hypre and both figures from the raw records.
+This recomputes the main table, the room for a network and the comparison with hypre from the raw records. It also rewrites the PNG and PDF files in [analysis/figures/](analysis/figures/).
 
 ## 2. Run the tests (minutes)
 
@@ -38,7 +39,7 @@ The full comparison uses `--layouts 140:160 --repeats 5` and should run alone on
 
 ## 4. Train a design again (hours)
 
-The exact commands are in [`records/runs-3d/scripts/`](records/runs-3d/scripts/): `two.sh` for design 2, `three.sh` for design 3 and `control.sh` for the constants. They expect training data under `/tmp/data`, made with `python -m composite.teach3 data --help`. They start from random start 0 with `bash two.sh 0`.
+The [training scripts](records/runs-3d/scripts/) use `two.sh` for design 2, `three.sh` for design 3 and `control.sh` for the constants. Prepare the data under `/tmp/data` using the options in `python -m composite.teach3 data --help` and create `/tmp/runs` for the logs. To train design 2 with seed 0, run `bash records/runs-3d/scripts/two.sh 0` from `multigrid/`.
 
 The network files hold weights only. The much larger files for resuming a stopped training are not included.
 

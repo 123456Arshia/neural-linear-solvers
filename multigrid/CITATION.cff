@@ -6,7 +6,8 @@ authors:
   - given-names: Arshia
     family-names: Taghavinejad
     affiliation: "Amirkabir University of Technology, Tehran"
-repository-code: "https://github.com/123456Arshia/learned-multigrid-composites"
+repository-code: "https://github.com/123456Arshia/neural-linear-solvers"
+url: "https://github.com/123456Arshia/neural-linear-solvers/tree/main/multigrid"
 date-released: "2026-12-31"
 keywords:
   - multigrid

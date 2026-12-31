@@ -25,7 +25,7 @@ These savings are smaller than the usual rule of thumb at the tight tolerances (
 
 ## The earlier pilot
 
-An earlier pilot trained a recurrent graph network to propose starting guesses. It is not part of this repository.
+The [earlier pilot](../../warm-starts/docs/research_plan.md#3-what-the-pilot-runs-suggest) used a recurrent graph network to propose starting guesses.
 
 - Its tolerance was 10⁻⁸. The archive does not state this for the timing table, but the iteration counts published beside it reproduce only at 10⁻⁸: 313 iterations exactly, and a 16% saving from a tenfold smaller error, against 17% published. At 10⁻⁶ they would be about 200 and 50%.
 - Its 106 ms for multigrid includes setup.
@@ -50,8 +50,8 @@ An earlier pilot trained a recurrent graph network to propose starting guesses. 
 | `results/raw/`, `results/budgets.csv` | Every timing, and every budget |
 
 ```bash
-cd win_test
-pip install -r requirements.txt
+cd multigrid/win_test
+python -m pip install -r requirements.txt
 python -m unittest test_study
 python run.py --output results/raw      # about 75 minutes, skips finished cases
 python analyse.py results/raw --output results
