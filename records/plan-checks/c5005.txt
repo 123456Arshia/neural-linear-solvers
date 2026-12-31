@@ -1,0 +1,3 @@
+5005 spheres {'two': 5.2, 'twice_on_grid2': 4.6, 'coarse_exact': 4.6, 'fine_free': 4.2, 'both': 3.8}
+5007 laminate {'two': 5.2, 'twice_on_grid2': 5.0, 'coarse_exact': 5.0, 'fine_free': 4.2, 'both': 4.0}
+5011 fibres {'two': 8.6, 'twice_on_grid2': 7.8, 'coarse_exact': 7.6, 'fine_free': 7.2, 'both': 6.2}

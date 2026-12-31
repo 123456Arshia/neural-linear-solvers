@@ -1,0 +1,6 @@
+discs residual of guess, median of steps 13-60: extrapolation 1.9e-04, projection on last 12 1.0e-11 steps already below 1e-8: 48 of 48
+ellipses residual of guess, median of steps 13-60: extrapolation 1.0e-04, projection on last 12 1.4e-12 steps already below 1e-8: 48 of 48
+laminate residual of guess, median of steps 13-60: extrapolation 3.3e-04, projection on last 12 5.0e-12 steps already below 1e-8: 48 of 48
+grains residual of guess, median of steps 13-60: extrapolation 1.3e-04, projection on last 12 3.3e-12 steps already below 1e-8: 47 of 48
+blobs residual of guess, median of steps 13-60: extrapolation 6.9e-04, projection on last 12 1.0e-11 steps already below 1e-8: 45 of 48
+discs residual of guess, median of steps 13-60: extrapolation 1.2e-04, projection on last 12 8.7e-13 steps already below 1e-8: 48 of 48

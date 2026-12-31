@@ -1,0 +1,18 @@
+/tmp/fineopt.py:91: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+  l=cg(fine,w,W,So,r,nb,k0); loss=(l[2:]-l[0]).mean(); opt.zero_grad(); loss.backward(); opt.step(); sch.step(); hist.append(float(loss))
+/tmp/fineopt.py:91: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+  l=cg(fine,w,W,So,r,nb,k0); loss=(l[2:]-l[0]).mean(); opt.zero_grad(); loss.backward(); opt.step(); sch.step(); hist.append(float(loss))
+/tmp/fineopt.py:91: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+  l=cg(fine,w,W,So,r,nb,k0); loss=(l[2:]-l[0]).mean(); opt.zero_grad(); loss.backward(); opt.step(); sch.step(); hist.append(float(loss))
+/tmp/fineopt.py:91: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+  l=cg(fine,w,W,So,r,nb,k0); loss=(l[2:]-l[0]).mean(); opt.zero_grad(); loss.backward(); opt.step(); sch.step(); hist.append(float(loss))
+{"num": 6001, "fam": "fibres", "what": "wW", "passes": 2, "check": 1.969403707320002e-06, "before": [7.68, 7.68, 7.68, 5.62, 4.94, 4.46, 3.88, 3.47, 3.15, 2.99, 2.97, 2.65], "after": [7.13, 7.13, 7.13, 4.73, 3.88, 3.35, 2.81, 2.4, 2.2, 2.16, 2.31, 2.41], "seen": [5.16, 4.29], "new": [2.81, 2.36], "minutes": 2.6342167894045514}
+{"num": 6002, "fam": "fibres", "what": "wW", "passes": 2, "check": 7.053905278773462e-07, "before": [6.88, 6.88, 6.87, 5.24, 4.55, 4.13, 3.86, 3.7, 3.57, 3.45, 3.33, 3.22], "after": [5.36, 5.36, 5.35, 4.04, 3.17, 2.74, 2.65, 2.59, 2.52, 2.44, 2.37, 2.3], "seen": [4.91, 3.62], "new": [3.28, 2.33], "minutes": 2.8521403193473818}
+{"num": 6000, "fam": "mixed", "what": "wW", "passes": 2, "check": 7.754557839497286e-08, "before": [5.89, 5.76, 5.64, 5.1, 4.72, 4.42, 4.18, 3.99, 3.84, 3.72, 3.66, 3.61], "after": [4.2, 4.08, 4.06, 3.54, 3.23, 2.98, 2.81, 2.7, 2.63, 2.6, 2.64, 2.72], "seen": [4.73, 3.28], "new": [3.64, 2.68], "minutes": 3.2205726981163023}
+{"num": 6000, "fam": "fibres", "what": "wW", "passes": 2, "check": 1.0323043167519648e-06, "before": [6.96, 6.96, 6.96, 5.01, 4.16, 3.55, 3.09, 2.72, 2.42, 2.2, 2.14, 2.09], "after": [5.46, 5.46, 5.46, 3.81, 2.94, 2.29, 1.88, 1.7, 1.57, 1.51, 1.55, 1.56], "seen": [4.4, 3.21], "new": [2.11, 1.55], "minutes": 3.444647570451101}
+{"num": 6001, "fam": "mixed", "what": "wW", "passes": 2, "check": 3.960500754258442e-07, "before": [7.78, 8.7, 8.45, 7.19, 6.0, 5.19, 4.35, 4.33, 4.45, 4.39, 4.32, 4.17], "after": [5.91, 5.6, 5.54, 4.4, 3.5, 2.91, 2.74, 2.67, 2.57, 2.5, 2.58, 2.54], "seen": [6.08, 3.84], "new": [4.24, 2.56], "minutes": 3.188571262359619}
+{"num": 6002, "fam": "mixed", "what": "wW", "passes": 2, "check": 9.646450193884236e-08, "before": [7.18, 7.16, 7.14, 5.99, 5.24, 4.6, 4.31, 4.11, 3.92, 3.72, 3.54, 3.39], "after": [4.61, 4.59, 4.58, 3.92, 3.55, 3.25, 3.04, 2.88, 2.76, 2.65, 2.56, 2.48], "seen": [5.34, 3.58], "new": [3.46, 2.52], "minutes": 3.0957836349805197}
